@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' https://family-archive-catalog-amh7q.pda0916.chatgpt.site; img-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' https://family-archive-catalog-amh7q.pda0916.chatgpt.site; img-src 'self' https://family-archive-catalog-amh7q.pda0916.chatgpt.site; media-src 'self' https://family-archive-catalog-amh7q.pda0916.chatgpt.site https://*.pcloud.com; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#ffffff">
 <title>家的時光｜家庭相簿</title>
 <link rel="icon" href="logo.svg?v=4">
 <link rel="preload" href="hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=8">
-<script src="album-service.js?v=1" defer></script>
-<script src="app.js?v=8" defer></script>
+<link rel="stylesheet" href="style.css?v=9">
+<script src="album-service.js?v=2" defer></script>
+<script src="app.js?v=9" defer></script>
 </head>
 <body>
 <header id="mast" hidden>
@@ -26,13 +26,18 @@
         <span id="pageTitle" hidden></span>
       </h1>
       <button id="settings" class="round" aria-label="篩選與顯示方式" title="篩選與顯示方式"><i data-icon="tune"></i></button>
-      <button id="playAll" class="round" aria-label="播放精選回憶" title="播放精選回憶" hidden><i data-icon="play"></i></button>
+      <a id="manageVideos" href="manage.html?type=videos" aria-label="管理影片" hidden><i data-icon="lock"></i>管理影片</a>
     </div>
     <div id="calendar">
       <button id="overview" aria-label="月份相簿" title="月份相簿"><i data-icon="grid"></i></button>
       <button id="newer" class="skip" aria-label="較新的月份"><i data-icon="left"></i></button>
       <div id="months" role="group" aria-label="選擇月份"></div>
       <button id="older" class="skip" aria-label="較早的月份"><i data-icon="right"></i></button>
+    </div>
+    <div id="videoCalendar" role="group" aria-label="選擇影片月份" hidden>
+      <label><select id="videoYear" aria-label="影片年份"></select><i data-icon="down"></i></label>
+      <label><select id="videoMonth" aria-label="影片月份"></select><i data-icon="down"></i></label>
+      <span id="videoCount"></span>
     </div>
   </div>
 </header>
@@ -67,6 +72,14 @@
  <button class="round" id="prev" aria-label="上一張"><i data-icon="left"></i></button>
  <button class="round" id="next" aria-label="下一張"><i data-icon="right"></i></button>
  <div id="strip"></div>
+</dialog>
+<dialog id="videoViewer" aria-labelledby="videoDate">
+  <div class="vbar">
+    <strong id="videoDate"></strong>
+    <button class="round" id="closeVideo" aria-label="關閉影片" autofocus><i data-icon="close"></i></button>
+  </div>
+  <div id="videoStage"></div>
+  <p role="status" id="videoMessage" hidden>此裝置無法播放或連線中斷。<a id="videoOriginal" target="_blank" rel="noreferrer noopener">開啟原始影片</a></p>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

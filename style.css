@@ -114,13 +114,25 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
   .cover:first-child:nth-last-child(2)~.frame{grid-row:span 3}
   .cover:first-child:nth-last-child(3)+.frame{grid-row:span 2}
 }
-.memories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-.memory{aspect-ratio:1.55}
-.memory:first-child{grid-column:1/-1;aspect-ratio:2.45}
-.memory:after,.monthCover:after{background:linear-gradient(0deg,#100c1a92,transparent 52%)}
-.memoryCaption{display:grid;gap:5px;justify-items:start;left:5%;bottom:8%;text-shadow:0 1px 8px #1c081c52}
-.memoryCaption strong{font:700 clamp(25px,3vw,42px) var(--hand);letter-spacing:.05em}
-.memoryCaption span{font-size:14px;font-weight:500}
+.monthCover:after{background:linear-gradient(0deg,#100c1a92,transparent 52%)}
+
+/* Month-by-month video library */
+#manageVideos{justify-self:end;min-height:44px;gap:5px;font-size:14px;color:var(--accent)}
+#manageVideos svg{width:16px;height:16px}
+#videoCalendar{display:flex;align-items:center;gap:8px;min-height:50px;padding-bottom:8px}
+#videoCalendar label{position:relative}
+#videoCalendar select{appearance:none;-webkit-appearance:none;background:#f6f5f7;border:0;border-radius:12px;font-size:16px;font-weight:600;min-height:40px;padding:0 30px 0 13px}
+#videoCalendar svg{position:absolute;width:15px;height:15px;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--sub)}
+#videoCount{margin-left:auto;font-size:14px;white-space:nowrap;color:var(--sub);font-variant-numeric:tabular-nums}
+.videoPeriod:last-child{min-height:calc(100svh - 220px - var(--bottom) - env(safe-area-inset-top))}
+.memories{display:grid;grid-template-columns:repeat(auto-fill,minmax(216px,1fr));gap:6px}
+.memory{width:100%;min-width:0;aspect-ratio:4/3;background:#39353c;border-radius:8px;scroll-margin-block:130px 105px}
+.memory img{position:absolute;inset:0}
+.memory:after{background:linear-gradient(0deg,#100c1ab8,transparent 42%)}
+.memoryPlay{position:relative;z-index:1;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#100c1a75;border:1px solid #ffffffad}
+.memoryPlay svg{width:16px;height:16px}
+.memoryCaption{left:10px;right:10px;bottom:8px;display:flex;align-items:center;justify-content:space-between;font-size:14px;line-height:1.3;text-shadow:0 1px 4px #120710ad}
+.duration{font-size:13px;font-variant-numeric:tabular-nums}
 
 /* Floating controls clear the phone's home indicator. */
 #dock{position:fixed;bottom:var(--bottom);left:50%;transform:translateX(-50%);width:min(88vw,444px);z-index:5;display:flex;border-radius:999px;padding:6px 10px;background:#fffefeee;border:1px solid #ffffffa8;box-shadow:0 6px 26px #25112421,0 1px 4px #24112112;backdrop-filter:blur(22px) saturate(155%);-webkit-backdrop-filter:blur(22px) saturate(155%)}
@@ -160,9 +172,14 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
 .monthCaption strong{font-size:20px}
 #prev,#next{background:#171e213d;border:1px solid #ffffff96;backdrop-filter:blur(10px)}
 #prev:hover,#next:hover{background:#131d217d}
-#viewer{width:100%;height:100%;max-width:none;max-height:none;background:#101013;color:white;overflow:hidden}
-#viewer[open]{display:grid;grid-template-rows:auto 1fr auto}
-#viewer .round:hover{background:#ffffff24}
+#viewer,#videoViewer{width:100%;height:100%;max-width:none;max-height:none;background:#101013;color:white;overflow:hidden}
+#viewer[open],#videoViewer[open]{display:grid;grid-template-rows:auto 1fr auto}
+#viewer .round:hover,#videoViewer .round:hover{background:#ffffff24}
+#videoViewer{padding-bottom:env(safe-area-inset-bottom)}
+#videoStage{position:relative;min-height:0}
+#videoStage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#videoMessage{font-size:15px;text-align:center;padding:8px 12px}
+#videoOriginal{color:#ffa3bb;text-decoration:underline;min-height:44px}
 .vbar,.vbar>div{display:flex;align-items:center;gap:14px}
 .vbar{justify-content:space-between;padding:calc(13px + env(safe-area-inset-top)) 24px 13px;font-size:16px}
 #position{font-size:14px;color:#c4c7c2}
@@ -183,6 +200,7 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .toolbar{padding:0 16px}
   .sectionTitle{padding-inline:16px}
   #calendar{padding:0 10px}
+  #videoCalendar{padding-inline:16px}
 }
 @media(max-width:760px){
   .toolbar{height:53px;padding-inline:10px}
@@ -212,10 +230,12 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .days{--cols:2}
   .dayLabel{font-size:14px}
   .sectionTitle{padding-top:13px;margin:0;font-size:17px}
-  .memories{grid-template-columns:1fr;gap:2px}
-  .memory,.memory:first-child{aspect-ratio:1.28}
-  .memoryCaption strong{font-size:31px}
-  .memoryCaption span{font-size:13px}
+  .memories{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+  .memory{border-radius:0}
+  .videoPeriod:last-child{min-height:calc(100svh - 194px - var(--bottom) - env(safe-area-inset-top))}
+  .memoryCaption{left:8px;right:8px;bottom:7px;font-size:13px}
+  .memoryPlay{width:31px;height:31px}
+  .memoryPlay svg{width:14px;height:14px}
   #paging{padding:12px 4px}
   .page{font-size:13px;padding:0 7px;gap:3px}
   #dock{padding:5px 8px;background:#fffefee0}
@@ -238,7 +258,14 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   #strip button{width:44px;height:44px}
   #strip{min-height:74px}
 }
+@media(max-width:520px){
+  .memories{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media(max-width:365px){
+  #videoCalendar{padding-inline:9px;gap:5px}
+  #videoCalendar select{padding-inline:10px 25px}
+  #videoCount{font-size:13px}
+  #manageVideos svg{display:none}
   .coverLabel{flex-direction:column;align-items:flex-start;gap:2px}
   .coverLabel strong{font-size:26px}
   .coverControls{gap:5px}

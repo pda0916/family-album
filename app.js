@@ -34,6 +34,7 @@ const wall=$('#wall');
 const calendarView=()=>tab==='wall'||tab==='group';
 const monthName=key=>Number(key.slice(5,7))+'月';
 const initial=new URLSearchParams(location.search).get('month');
+const initialVideos=new URLSearchParams(location.search).get('tab')==='memories';
 // Focus points and featured frames selected from the existing published album.
 const focalPoints=new Map([
   ['6f3cd8aa37eba4e0',[75,35]], ['d880231a9149afd2',[16,38]],
@@ -120,7 +121,6 @@ async function loadAlbum(){
       if(!/^[0-9a-f]{16}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error();
       return {id,date,multi,x,y,rank,year:date.slice(0,4),period:date.slice(0,7)};
     }).sort((a,b)=>b.date.localeCompare(a.date));
-    if(!photos.length){status.innerHTML='相簿中還沒有照片。<br><a class="manageLink" href="manage.html">管理照片</a>';return;}
     features=(data.features||[]).map(([id,title,y,x])=>({p:photos.find(p=>p.id===id),title,y,x})).filter(f=>f.p);
     if(!features.length) features=photos.slice(0,5).map(p=>({p,title:'家的時光',x:p.x,y:p.y}));
   } catch {
@@ -131,7 +131,8 @@ async function loadAlbum(){
   try{await restoreFavorites();}catch{}
   status.hidden=true;
   $('#album').hidden=$('#mast').hidden=$('#dock').hidden=false;
-  period=photos.some(p=>p.period===initial)?initial:photos[0].period;
+  period=photos.some(p=>p.period===initial)?initial:photos[0]?.period||'';
+  if(initialVideos||!photos.length)tab='memories';
   render();
 }
 function image(p,lazy=true,alt='') {
@@ -395,27 +396,160 @@ function navigate(target,keep=false){
     if(target==='wall')people='';
   }
   tab=target;
+  const url=new URL(location.href);
+  if(tab==='memories')url.searchParams.set('tab','memories');
+  else url.searchParams.delete('tab');
+  if(url.href!==location.href)history.replaceState(null,'',url);
   render();
   window.scrollTo(0,0);
 }
-$('.brand').onclick=e=>{e.preventDefault();period=photos[0].period;layout='collage';navigate('wall');};
+$('.brand').onclick=e=>{e.preventDefault();period=photos[0]?.period||'';layout='collage';navigate('wall');};
 $$('[data-tab]').forEach(b=>b.onclick=()=>navigate(b.dataset.tab));
 
-function memories(){
-  const list=features.map(f=>f.p);
-  const grid=element('div','memories');
-  features.forEach(({p,title,x,y},i)=>{
-    const b=button('memory','',title+'，'+dateText(p.date),()=>openViewer(list,i));
-    const img=image(p,i!==0);
-    img.style.objectPosition=x+'% '+y+'%';
-    const cap=element('span','memoryCaption');
-    cap.append(element('strong','',title),element('span','',dateText(p.date)));
-    b.append(img,cap,badge(p));
-    grid.append(b);
+// Videos have their own dates and scroll position, independent of the photo filters.
+const videoViewer=$('#videoViewer');
+let videos=[], videoMonths=new Map(), videoPeriod='', posterObserver, videoFrame;
+let videoRequest=0, playingVideo='';
+function openVideo({id,date}){
+  const player=window.albumService.player(id);
+  playingVideo=id;
+  $('#videoDate').textContent=dateText(date);
+  $('#videoMessage').hidden=true;
+  $('#videoOriginal').href=window.albumService.videoOriginal(id);
+  player.addEventListener('error',()=>{
+    if(player.isConnected)$('#videoMessage').hidden=false;
   });
-  wall.append(grid);
+  player.addEventListener('playing',()=>$('#videoMessage').hidden=true);
+  $('#videoStage').replaceChildren(player);
+  videoViewer.showModal();
+  player.play().catch(()=>{});
 }
-$('#playAll').onclick=()=>openViewer(features.map(f=>f.p),0,true);
+$('#closeVideo').onclick=()=>videoViewer.close();
+videoViewer.onclose=()=>{
+  playingVideo='';
+  const player=$('#videoStage video');
+  if(player){
+    player.pause();
+    player.remove();
+    player.removeAttribute('src');
+    player.load();
+  }
+  $('#videoOriginal').removeAttribute('href');
+};
+window.addEventListener('pagehide',()=>{if(videoViewer.open)videoViewer.close();});
+
+function videoTile(item,index){
+  const {id,date,seconds}=item;
+  const label='播放 '+dateText(date)+' 的影片，本月第 '+(index+1)+' 部';
+  const b=button('memory','',label,()=>openVideo(item));
+  const img=new Image();
+  img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+  img.onerror=()=>img.remove();
+  const play=element('span','memoryPlay');
+  play.innerHTML=icon('play');
+  const cap=element('span','memoryCaption');
+  cap.append(element('span','',Number(date.slice(5,7))+' 月 '+Number(date.slice(8))+' 日'));
+  const duration=window.albumService.durationLabel(seconds);
+  if(duration)cap.append(element('span','duration',duration));
+  b.append(img,play,cap);
+  if(posterObserver){
+    img.dataset.id=id;
+    posterObserver.observe(img);
+  }else img.src=window.albumService.videoPoster(id);
+  return b;
+}
+function setVideoPeriod(key){
+  if(!key||videoPeriod===key)return;
+  const year=key.slice(0,4);
+  if(videoPeriod.slice(0,4)!==year){
+    $('#videoYear').value=year;
+    const keys=[...videoMonths.keys()].filter(k=>k.startsWith(year));
+    $('#videoMonth').replaceChildren(...keys.map(k=>new Option(Number(k.slice(5))+' 月',k)));
+  }
+  $('#videoMonth').value=videoPeriod=key;
+}
+function trackVideoPeriod(){
+  videoFrame=null;
+  if(tab!=='memories'||!videoMonths.size)return;
+  const top=$('#mast').getBoundingClientRect().bottom+32;
+  let active;
+  for(const [key,section] of videoMonths){
+    if(active&&section.getBoundingClientRect().top>top)break;
+    active=key;
+  }
+  setVideoPeriod(active);
+}
+window.addEventListener('scroll',()=>{
+  if(tab==='memories'&&!videoFrame)videoFrame=requestAnimationFrame(trackVideoPeriod);
+},{passive:true});
+function jumpVideoMonth(key){
+  const section=videoMonths.get(key);
+  if(!section)return;
+  setVideoPeriod(key);
+  window.scrollBy(0,section.getBoundingClientRect().top-$('#mast').getBoundingClientRect().bottom);
+}
+$('#videoYear').onchange=()=>{
+  const year=$('#videoYear').value;
+  const match=year+videoPeriod.slice(4);
+  jumpVideoMonth(videoMonths.has(match)?match:[...videoMonths.keys()].find(k=>k.startsWith(year)));
+};
+$('#videoMonth').onchange=()=>jumpVideoMonth($('#videoMonth').value);
+
+function renderVideos(){
+  posterObserver?.disconnect();
+  videoMonths.clear();
+  videoPeriod='';
+  $('#videoCalendar').hidden=!videos.length;
+  const count='共 '+fmt(videos.length)+' 部影片';
+  $('#summary').textContent='影片回憶，'+count;
+  $('#videoCount').textContent=count;
+  if(!videos.length){
+    wall.replaceChildren(element('p','empty','目前沒有影片。'));
+    return;
+  }
+  // Start a poster request near the viewport only. Video bytes load on a user click.
+  if('IntersectionObserver' in window){
+    posterObserver=new IntersectionObserver((entries,observer)=>{
+      for(const {target,isIntersecting} of entries){
+        if(!isIntersecting||!target.isConnected)continue;
+        observer.unobserve(target);
+        target.src=window.albumService.videoPoster(target.dataset.id);
+      }
+    },{rootMargin:'250px 0px'});
+  }
+  for(const [key,items] of groupBy(videos,'period')){
+    const section=element('section','videoPeriod');
+    const heading=element('h3','sectionTitle',monthText(key));
+    heading.append(element('span','',fmt(items.length)+' 部'));
+    const grid=element('div','memories');
+    items.forEach((item,i)=>grid.append(videoTile(item,i)));
+    section.append(heading,grid);
+    videoMonths.set(key,section);
+  }
+  const years=[...new Set(videos.map(item=>item.date.slice(0,4)))];
+  $('#videoYear').replaceChildren(...years.map(y=>new Option(y+' 年',y)));
+  wall.replaceChildren(...videoMonths.values());
+  trackVideoPeriod();
+}
+async function memories(){
+  const request=++videoRequest;
+  const state=element('div','empty','正在載入影片…');
+  state.setAttribute('role','status');
+  wall.replaceChildren(state);
+  try{
+    const {rows}=await window.albumService.loadVideos();
+    if(request!==videoRequest||tab!=='memories')return;
+    videos=rows.map(([id,date,seconds])=>({id,date,seconds,period:date.slice(0,7)}))
+      .sort((a,b)=>b.date.localeCompare(a.date));
+    renderVideos();
+  }catch{
+    if(request!==videoRequest||tab!=='memories')return;
+    state.textContent='無法載入影片，請檢查網路後重試。';
+    const retry=button('outline','','重新載入影片',memories);
+    retry.textContent='重新載入';
+    state.append(retry);
+  }
+}
 function savedPhotos(){
   const items=photos.filter(p=>favorites.has(p.id));
   if(!items.length){
@@ -476,12 +610,16 @@ function monthly(direction){
 function render(direction=0){
   coverRotation?.dispose();
   coverRotation=null;
-  const show=calendarView();
-  const title=tab==='saved'?'我的收藏':'精選回憶';
+  posterObserver?.disconnect();
+  videoMonths.clear();
+  videos=[];
+  $('#videoCalendar').hidden=true;
+  const show=calendarView()&&photos.length>0;
+  const title=tab==='saved'?'我的收藏':tab==='memories'?'影片回憶':'家庭相簿';
   $('#yearLabel').hidden=$('#calendar').hidden=$('#settings').hidden=!show;
   $('#pageTitle').hidden=show;
   $('#pageTitle').textContent=show?'':title;
-  $('#playAll').hidden=tab!=='memories';
+  $('#manageVideos').hidden=tab!=='memories';
   $('#summary').textContent=show?'':title;
   $('#notice').hidden=true;
   $('#paging').replaceChildren();
@@ -491,6 +629,7 @@ function render(direction=0){
   }
   wall.replaceChildren();
   if(show)monthly(direction);
+  else if(calendarView())wall.append(element('p','empty','相簿中還沒有照片。'));
   else if(tab==='saved')savedPhotos();
   else memories();
   coverRotation?.sync();
@@ -589,11 +728,17 @@ viewer.onkeydown=e=>{
 };
 let refreshing=false;
 async function checkRemovals(){
-  if(document.hidden||refreshing||!photos.length||!window.albumService)return;
+  if(document.hidden||refreshing||(!photos.length&&!videos.length)||!window.albumService)return;
   refreshing=true;
   try{
-    const hidden=await window.albumService.removedIds(photos.map(p=>p.id));
-    if(hidden.length)location.reload();
+    const hidden=new Set(await window.albumService.removedIds([...photos,...videos].map(p=>p.id)));
+    if(!hidden.size)return;
+    if(photos.some(p=>hidden.has(p.id)))return location.reload();
+    if(tab==='memories'&&videos.some(p=>hidden.has(p.id))){
+      if(hidden.has(playingVideo))videoViewer.close();
+      videos=videos.filter(p=>!hidden.has(p.id));
+      renderVideos();
+    }
   }catch{ /* Keep the current view and retry when the device reconnects. */ }
   finally{refreshing=false;}
 }

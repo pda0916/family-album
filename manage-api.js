@@ -1,4 +1,4 @@
-import './album-service.js?v=1';
+import './album-service.js?v=2';
 const {request,load,remember,digest} = window.albumService;
 // A tab can survive reload or back navigation. Never keep the PIN or use localStorage for login.
 const key = 'family:admin:' + location.pathname;
@@ -38,14 +38,14 @@ export async function login(password) {
   if (!valid(result.session)) throw new Error('登入失敗，請再試一次。');
   setSession(result.session);
 }
-export async function loadPhotos() {
+export async function loadItems(type) {
   requireLogin();
-  return load();
+  return type === 'videos' ? window.albumService.loadVideos() : load();
 }
-export async function removePhotos(ids) {
+export async function removeItems(ids) {
   requireLogin();
   if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every(id=>/^[0-9a-f]{16}$/.test(id))) {
-    throw new Error('一次可移除 1 至 50 張照片。');
+    throw new Error('一次可移除 1 至 50 個項目。');
   }
   const hashes = await Promise.all(ids.map(digest));
   const result = await authorized('remove',{ids});

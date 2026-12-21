@@ -1,4 +1,4 @@
-import {login, loadPhotos, removePhotos, logout, hasSession, renew} from './manage-api.js?v=2';
+import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=3';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -9,11 +9,19 @@ const confirm = $('confirm');
 const password = $('password');
 const header = document.querySelector('header');
 const progressKey = 'family:review:' + location.pathname;
+const types = {
+  photos: {name:'照片', unit:'張', key:progressKey},
+  videos: {name:'影片', unit:'部', key:progressKey + ':videos'}
+};
+let type = new URLSearchParams(location.search).get('type') === 'videos' ? 'videos' : 'photos';
+let media = types[type];
 let all = [], keys = [], current = '', position = 0;
 let authenticated = false, removing = false, loading = false, renewing = false;
-let toastTimer, saveTimer, lastRenewal = 0, pending, frame = 0;
+let toastTimer, saveTimer, lastRenewal = 0, frame = 0;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-try { pending = JSON.parse(sessionStorage.getItem(progressKey) || 'null'); } catch {}
+for (const item of Object.values(types)) {
+  try { item.pending = JSON.parse(sessionStorage.getItem(item.key) || 'null'); } catch {}
+}
 
 function text(tag, value) {
   const node = document.createElement(tag);
@@ -32,6 +40,11 @@ function image(photo, full = false) {
   img.loading = full ? 'eager' : 'lazy';
   img.decoding = 'async';
   img.referrerPolicy = 'no-referrer';
+  if (type === 'videos') {
+    img.onerror = () => img.replaceWith(text('span', photo.date.slice(5).replace('-', '/')));
+    img.src = window.albumService.videoPoster(photo.id);
+    return img;
+  }
   const original = './photos/' + photo.id + '.webp';
   img.onerror = () => {
     if (!full) {
@@ -61,16 +74,23 @@ function signInBusy(busy) {
   $('signIn').textContent = busy ? '登入中…' : '登入';
 }
 
-function lock(message = '') {
-  authenticated = false;
+function clearGrid() {
   clearTimeout(saveTimer);
-  if (viewer.open) viewer.close();
-  if (confirm.open) confirm.close();
   near?.disconnect();
   all = []; keys = []; current = '';
   months.clear(); selected.clear();
-  for (const id of ['stage','grid','selection','year','month']) $(id).replaceChildren();
-  for (const id of ['status','calendar','library','logout','actions','toast','total']) $(id).hidden = true;
+  for (const id of ['grid','selection','year','month']) $(id).replaceChildren();
+  for (const id of ['status','calendar','library','actions','toast','total']) $(id).hidden = true;
+}
+
+function lock(message = '') {
+  authenticated = false;
+  if (viewer.open) viewer.close();
+  if (confirm.open) confirm.close();
+  stopPreview();
+  clearGrid();
+  $('types').hidden = $('logout').hidden = true;
+  $('title').textContent = '管理照片與影片';
   $('entry').hidden = false;
   $('loginError').textContent = message;
   password.value = '';
@@ -143,8 +163,10 @@ $('login').onsubmit = async event => {
 
 $('logout').onclick = async () => {
   if (removing || !authenticated) return;
-  pending = null;
-  try { sessionStorage.removeItem(progressKey); } catch {}
+  for (const item of Object.values(types)) {
+    item.pending = null;
+    try { sessionStorage.removeItem(item.key); } catch {}
+  }
   lock();
   signInBusy(true);
   try {
@@ -156,6 +178,22 @@ $('logout').onclick = async () => {
   }
 };
 
+// Keep separate review drafts. Only the active collection can enter a removal request.
+for (const name of Object.keys(types)) {
+  $(name).onclick = () => {
+    if (name === type || !authenticated || loading || removing || viewer.open || confirm.open) return;
+    saveProgress();
+    clearGrid();
+    type = name;
+    media = types[type];
+    const url = new URL(location.href);
+    if (type === 'videos') url.searchParams.set('type', type);
+    else url.searchParams.delete('type');
+    history.replaceState(null, '', url);
+    refresh();
+  };
+}
+
 function status(message, retry = false) {
   $('status').hidden = false;
   $('statusText').textContent = message;
@@ -166,29 +204,39 @@ function status(message, retry = false) {
 async function refresh() {
   if (!authenticated || loading) return;
   loading = true;
-  $('logout').disabled = true;
-  status('正在載入公開相簿…');
+  $('types').hidden = false;
+  $('title').textContent = '管理' + media.name;
+  $('library').setAttribute('aria-label', '公開相簿的' + media.name);
+  $('previous').setAttribute('aria-label', '上一' + media.unit);
+  $('next').setAttribute('aria-label', '下一' + media.unit);
+  $('closeViewer').setAttribute('aria-label', type === 'videos' ? '關閉影片' : '關閉大圖');
+  for (const name of Object.keys(types)) $(name).setAttribute('aria-pressed', String(name === type));
+  $('logout').disabled = $('photos').disabled = $('videos').disabled = true;
+  status('正在載入' + media.name + '…');
   try {
-    const {rows} = await loadPhotos();
+    const {rows} = await loadItems(type);
+    if (!authenticated) return;
     const unique = new Map();
-    for (const [id, date] of rows) {
+    for (const [id, date, seconds] of rows) {
       if (!/^[0-9a-f]{16}$/i.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         throw new Error('相簿資料格式有誤，請稍後再試。');
       }
-      unique.set(id, {id, date, period:date.slice(0, 7)});
+      unique.set(id, {id, date, period:date.slice(0, 7), seconds});
     }
     all = [...unique.values()].sort((a, b) => b.date.localeCompare(a.date));
-    const ids = pending?.selected;
+    const ids = media.pending?.selected;
+    selected.clear();
     if (Array.isArray(ids)) {
       for (const id of ids.slice(0, limit)) if (unique.has(id)) selected.set(id, unique.get(id));
     }
-    render(pending?.anchor);
+    render(media.pending?.anchor);
   } catch (error) {
+    if (!authenticated) return;
     if (error.code === 'AUTH') expired();
-    else status(error.message || '無法讀取照片，請稍後再試。', true);
+    else status(error.message || '無法讀取' + media.name + '，請稍後再試。', true);
   } finally {
     loading = false;
-    $('logout').disabled = false;
+    $('logout').disabled = $('photos').disabled = $('videos').disabled = false;
   }
 }
 $('retry').onclick = () => authenticated ? refresh() : resume();
@@ -200,14 +248,23 @@ function populate(group) {
   group.ready = true;
   group.items.forEach((photo, i) => {
     const card = $('card').content.cloneNode(true);
-    const label = dateLabel(photo.date) + '，本月第 ' + (i + 1) + ' 張';
+    const label = dateLabel(photo.date) + '，本月第 ' + (i + 1) + ' ' + media.unit;
     const pick = card.querySelector('.pick');
     pick.setAttribute('aria-label', '選取 ' + label);
     pick.setAttribute('aria-pressed', String(selected.has(photo.id)));
     pick.prepend(image(photo));
     pick.onclick = () => toggle(photo);
     const zoom = card.querySelector('.zoom');
-    zoom.setAttribute('aria-label', '放大 ' + label);
+    zoom.setAttribute('aria-label', (type === 'videos' ? '播放 ' : '放大 ') + label);
+    if (type === 'videos') {
+      zoom.querySelector('use').setAttribute('href', '#play');
+      const duration = window.albumService.durationLabel(photo.seconds);
+      if (duration) {
+        const badge = text('span', duration);
+        badge.className = 'duration';
+        pick.append(badge);
+      }
+    }
     zoom.onclick = () => preview(all.indexOf(photo));
     photo.tile.replaceChildren(card);
   });
@@ -261,17 +318,19 @@ function render(anchor) {
     const mounted = group.ready;
     group.ready = false;
     group.items = items;
-    group.count.textContent = items.length + ' 張';
+    group.count.textContent = items.length + ' ' + media.unit;
     for (const photo of items) photo.tile ??= document.createElement('article');
     group.sheet.replaceChildren(...items.map(photo => photo.tile));
     if (mounted || !near) populate(group);
   }
   keys = [...months.keys()];
   current = '';
-  $('total').textContent = all.length.toLocaleString('zh-TW') + ' 張';
+  $('total').textContent = all.length.toLocaleString('zh-TW') + ' ' + media.unit;
   $('total').hidden = !all.length;
   if (!keys.length) {
-    status('公開相簿中沒有照片。', true);
+    media.pending = null;
+    try { sessionStorage.removeItem(media.key); } catch {}
+    status('公開相簿中沒有' + media.name + '。', true);
     return;
   }
   const years = [...new Set(keys.map(key => key.slice(0, 4)))];
@@ -306,8 +365,8 @@ function captureAnchor(omit) {
 }
 function saveProgress() {
   if (!authenticated || $('library').hidden) return;
-  pending = {anchor:captureAnchor(), selected:[...selected.keys()]};
-  try { sessionStorage.setItem(progressKey, JSON.stringify(pending)); } catch {}
+  media.pending = {anchor:captureAnchor(), selected:[...selected.keys()]};
+  try { sessionStorage.setItem(media.key, JSON.stringify(media.pending)); } catch {}
 }
 function trackMonth() {
   frame = 0;
@@ -359,11 +418,11 @@ $('older').onclick = () => jump(keys[keys.indexOf(current)+1]);
 $('newer').onclick = () => jump(keys[keys.indexOf(current)-1]);
 
 function updateSelection() {
-  $('count').textContent = '已選 ' + selected.size + ' 張';
+  $('count').textContent = '已選 ' + selected.size + ' ' + media.unit;
   $('actions').hidden = !selected.size;
   if (viewer.open) {
     const checked = selected.has(all[position].id);
-    $('pickCurrent').textContent = checked ? '取消選取' : '選取這張';
+    $('pickCurrent').textContent = checked ? '取消選取' : '選取這' + media.unit;
     $('pickCurrent').setAttribute('aria-pressed', String(checked));
   }
 }
@@ -374,7 +433,7 @@ function toggle(photo) {
   $('viewerMessage').textContent = '';
   if (selected.has(photo.id)) selected.delete(photo.id);
   else if (selected.size >= limit) {
-    const warning = '一次最多選取 ' + limit + ' 張，請分批處理。';
+    const warning = '一次最多選取 ' + limit + ' ' + media.unit + '，請分批處理。';
     if (viewer.open) $('viewerMessage').textContent = warning;
     else toast(warning);
     return;
@@ -390,17 +449,45 @@ $('clear').onclick = () => {
   saveProgress();
 };
 
+function stopPreview() {
+  const video = $('stage').querySelector('video');
+  $('stage').replaceChildren();
+  if (!video) return;
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+}
+
+function playVideo(photo) {
+  const video = window.albumService.player(photo.id);
+  video.addEventListener('error', () => {
+    // Let the shared player try its fallback source before offering a direct link.
+    setTimeout(() => {
+      if (!video.isConnected || !video.error || !viewer.open) return;
+      const link = text('a', '開啟原始影片');
+      link.href = window.albumService.videoOriginal(photo.id);
+      link.target = '_blank';
+      link.rel = 'noreferrer noopener';
+      $('viewerMessage').replaceChildren('此裝置無法播放或連線中斷。', link);
+    }, 0);
+  });
+  $('stage').append(video);
+  video.play().catch(() => {});
+}
+
 function preview(index) {
   const items = all;
   if (!authenticated || !items?.[index]) return;
   position = index;
   const photo = items[index];
   $('photoDate').textContent = dateLabel(photo.date) + ' · ' + (index + 1) + ' / ' + items.length;
-  $('stage').replaceChildren(image(photo, true));
+  stopPreview();
   $('viewerMessage').textContent = '';
   $('previous').disabled = index === 0;
   $('next').disabled = index === items.length - 1;
   if (!viewer.open) viewer.showModal();
+  if (type === 'videos') playVideo(photo);
+  else $('stage').append(image(photo, true));
   updateSelection();
 }
 $('pickCurrent').onclick = () => toggle(all[position]);
@@ -408,16 +495,18 @@ $('previous').onclick = () => preview(position-1);
 $('next').onclick = () => preview(position+1);
 $('closeViewer').onclick = () => viewer.close();
 viewer.onclose = () => {
-  $('stage').replaceChildren();
+  if (viewer.open) return;
+  stopPreview();
   const photo = all[position];
   if (authenticated && photo) photo.tile.scrollIntoView({block:'nearest'});
 };
 viewer.onkeydown = e => {
+  if (e.target.tagName === 'VIDEO') return;
   if (e.key === 'ArrowLeft') preview(position-1);
   if (e.key === 'ArrowRight') preview(position+1);
 };
 let start;
-$('stage').ontouchstart = e => start = e.touches.length === 1 ? e.touches[0] : null;
+$('stage').ontouchstart = e => start = type === 'photos' && e.touches.length === 1 ? e.touches[0] : null;
 $('stage').ontouchcancel = () => start = null;
 $('stage').ontouchend = e => {
   if (!start || e.touches.length) return;
@@ -428,7 +517,7 @@ $('stage').ontouchend = e => {
 };
 
 function updateQuestion() {
-  $('question').textContent = '要移除這 ' + selected.size + ' 張照片嗎？';
+  $('question').textContent = '要移除這 ' + selected.size + ' ' + media.unit + media.name + '嗎？';
 }
 $('review').onclick = () => {
   if (!authenticated || !selected.size || removing) return;
@@ -437,7 +526,7 @@ $('review').onclick = () => {
   $('selection').replaceChildren();
   for (const photo of selected.values()) {
     const keep = document.createElement('button');
-    keep.setAttribute('aria-label', '保留 ' + dateLabel(photo.date) + ' 的這張照片');
+    keep.setAttribute('aria-label', '保留 ' + dateLabel(photo.date) + ' 的這' + media.unit + media.name);
     keep.append(image(photo), text('b', '×'));
     keep.onclick = () => {
       if (removing) return;
@@ -465,7 +554,7 @@ $('remove').onclick = async () => {
   $('removeError').textContent = '';
   removeBusy(true);
   try {
-    await removePhotos(ids);
+    await removeItems(ids);
   } catch (error) {
     if (error.code === 'AUTH') expired();
     else $('removeError').textContent = error.message || '無法確認移除結果，請稍後再試。';
@@ -479,7 +568,7 @@ $('remove').onclick = async () => {
   all = all.filter(photo => !selected.has(photo.id));
   selected.clear();
   render(anchor);
-  toast('已移除 ' + ids.length + ' 張，pCloud 原始檔已保留。');
+  toast('已移除 ' + ids.length + ' ' + media.unit + '，pCloud 原始檔已保留。');
 };
 
 // Re-validate after back/forward cache restores, including logout from another page in this tab.

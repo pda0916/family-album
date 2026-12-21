@@ -38,7 +38,7 @@
         PASSWORD:'管理密碼不正確，請再試一次。',
         LIMIT:'嘗試次數過多，請稍後再試。',
         AUTH:'登入已逾時，請重新登入。',
-        IDS:'請選擇 1 至 50 張相片。'
+        IDS:'請選擇 1 至 50 個項目。'
       };
       const failure = new Error(messages[value.error] || '管理服務暫時無法使用，請稍後重試。');
       failure.code = value.error;
@@ -78,5 +78,35 @@
     for(const id of ids) if(known.has(await digest(id)))found.push(id);
     return found;
   }
-  window.albumService = {request,load,removedIds,remember,digest};
+  async function loadVideos() {
+    const {rows} = await request('videos');
+    if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 3 &&
+        aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
+        Number.isSafeInteger(row[2]) && row[2] >= 0)) {
+      throw new Error('無法讀取影片清單，請稍後再試。');
+    }
+    // The server already filters removals. Also respect this device's last confirmed batch.
+    return apply({rows});
+  }
+  function videoURL(route, id) {
+    if (!aliasPattern.test(id)) throw new Error('無效的影片代號。');
+    return api + route + '/' + id;
+  }
+  const videoPoster = id => videoURL('poster', id);
+  const videoOriginal = id => videoURL('original', id);
+  function durationLabel(seconds) {
+    if (!seconds) return '';
+    const low = n => String(n % 60).padStart(2, '0');
+    const minutes = Math.floor(seconds / 60);
+    return (minutes >= 60 ? Math.floor(minutes / 60) + ':' + low(minutes) : minutes) + ':' + low(seconds);
+  }
+  function player(id) {
+    const video = document.createElement('video');
+    video.controls = video.playsInline = true;
+    video.preload = 'metadata';
+    video.poster = videoPoster(id);
+    video.src = videoURL('play', id);
+    return video;
+  }
+  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,videoOriginal,durationLabel,player};
 })();
