@@ -78,20 +78,29 @@
     for(const id of ids) if(known.has(await digest(id)))found.push(id);
     return found;
   }
-  let intros = new Set();
-  async function loadIntros() {
-    // The optional index never blocks the library or direct playback.
+  let intros = new Set(), fullCopies = new Set();
+  async function previewIndex(name) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
     try {
-      const response = await fetch('./previews/index.json', {credentials:'omit',cache:'no-cache'});
+      const response = await fetch('./previews/' + name + '.json', {
+        credentials:'omit',cache:'no-cache',signal:controller.signal
+      });
       if (response.ok) {
         const ids = await response.json();
-        if (Array.isArray(ids)) intros = new Set(ids.filter(id => aliasPattern.test(id)));
+        if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === 'string' && aliasPattern.test(id)));
       }
-    } catch { /* A missing preview always falls back to the original. */ }
+      return new Set();
+    } catch { return new Set(); }
+    finally { clearTimeout(timeout); }
   }
   async function loadVideos() {
-    loadIntros();
-    const {rows} = await request('videos');
+    // Resolve both optional indexes before the first tap, even on a cold visit.
+    const [{rows}, short, long] = await Promise.all([
+      request('videos'), previewIndex('index'), previewIndex('long')
+    ]);
+    intros = short;
+    fullCopies = long;
     if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 3 &&
         aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
         Number.isSafeInteger(row[2]) && row[2] >= 0)) {
@@ -118,23 +127,201 @@
     const video = document.createElement('video');
     video.controls = video.playsInline = true;
     video.preload = 'auto';
-    video.src = src;
+    if (src) video.src = src;
     return video;
+  }
+  function bufferedAhead(video, at) {
+    const ranges = video.buffered;
+    for (let i = 0; i < ranges.length; i++) {
+      if (ranges.start(i) <= at && ranges.end(i) >= at) return ranges.end(i) - at;
+    }
+    return 0;
+  }
+  function canResumeAt(video, time) {
+    if (time < 0.1) return true;
+    for (let i = 0; i < video.seekable.length; i++) {
+      if (video.seekable.start(i) <= time && video.seekable.end(i) >= time) return true;
+    }
+    return false;
+  }
+  function standby(video, hidden) {
+    video.controls = !hidden;
+    video.className = hidden ? 'standby' : '';
+    if (hidden) video.setAttribute('aria-hidden', 'true');
+    else video.removeAttribute('aria-hidden');
+  }
+  function matchSettings(from, to) {
+    to.muted = from.muted;
+    if (to.volume !== from.volume) to.volume = from.volume;
+    to.playbackRate = from.playbackRate;
+  }
+  // A full-length low copy can keep playing indefinitely. Test the original
+  // once, with a time limit, and stop downloading it on any fallback.
+  function longPlayer(id, url, stage, status, unavailable) {
+    const low = media('./previews/full/' + id + '.mp4');
+    const high = media();
+    const button = document.createElement('button');
+    button.className = 'videoQuality';
+    button.type = 'button';
+    standby(high, true);
+    stage.append(high);
+    stage.append(button);
+    const net = window.navigator?.connection;
+    const limited = net?.saveData || net?.type === 'cellular' ||
+      ['slow-2g','2g','3g'].includes(net?.effectiveType) || (net?.downlink > 0 && net.downlink < 7);
+    let mode = limited ? 'low' : 'auto', current = low, playing = true;
+    let probeTimer, stallTimer, probeStart, pendingTime = 0;
+    const labels = {auto:'固定低畫質',low:'切換原畫質',manual:'取消切換',high:'切回低畫質'};
+    const nativeLow = () => low.webkitDisplayingFullscreen || document.fullscreenElement === low ||
+      document.webkitFullscreenElement === low || document.pictureInPictureElement === low;
+    function update(next) {
+      mode = next;
+      button.textContent = labels[mode];
+      button.setAttribute('aria-label', labels[mode]);
+    }
+    function clearTimers() {
+      clearTimeout(probeTimer);
+      clearTimeout(stallTimer);
+      probeTimer = stallTimer = null;
+    }
+    function stopHigh() {
+      clearTimers();
+      if (!high.src) return;
+      high.pause();
+      high.removeAttribute('src');
+      high.load();
+    }
+    function matchTime(video, time) {
+      pendingTime = time;
+      if (!video.readyState) return;
+      const target = Number.isFinite(video.duration) ? Math.min(time, Math.max(0, video.duration - 0.05)) : time;
+      if (Math.abs(video.currentTime - target) > 0.02) video.currentTime = target;
+    }
+    function move(to, continuePlayback = false) {
+      const from = current;
+      current = to;
+      const resume = continuePlayback || (from.error ? playing : !from.paused && !from.ended);
+      const time = from.readyState || from.currentTime ? from.currentTime : pendingTime;
+      const focused = document.activeElement === from;
+      from.pause();
+      standby(from, true);
+      matchSettings(from, to);
+      matchTime(to, time);
+      standby(to, false);
+      if (focused) to.focus({preventScroll:true});
+      if (resume) to.play().catch(error => {
+        if (!to.isConnected || current !== to || error.name === 'AbortError') return;
+        if (to === high && !low.error) return useLow('已接續低畫質', true);
+        if (error.name === 'NotAllowedError') status('請點播放，接續觀看');
+        else unavailable();
+      });
+    }
+    function useLow(message = '已固定低畫質', continuePlayback = false) {
+      if (!low.isConnected) return;
+      if (low.error) {
+        clearTimers();
+        status('');
+        return unavailable();
+      }
+      update('low');
+      if (current === high) move(low, continuePlayback);
+      stopHigh();
+      status(message, true);
+    }
+    function useHigh() {
+      clearTimers();
+      update('high');
+      move(high);
+      status('原畫質', true);
+    }
+    function probe() {
+      if (probeTimer || !low.isConnected || current !== low || nativeLow()) return;
+      probeStart = Date.now();
+      probeTimer = setTimeout(() => useLow('已維持低畫質'), mode === 'auto' ? 8000 : 15000);
+      high.src = url;
+      status('低畫質 · 原畫質緩衝中');
+    }
+    function checkBuffer() {
+      if (!low.isConnected || current !== low || low.error) return;
+      if (!probeTimer) {
+        if (mode === 'auto' && !document.hidden && !low.paused && !low.seeking && low.currentTime >= 3 &&
+            low.duration - low.currentTime > 30 && bufferedAhead(low, low.currentTime) >= 5) probe();
+        return;
+      }
+      if (nativeLow() || document.hidden) return useLow();
+      if (low.seeking || high.seeking || high.readyState < 3) return;
+      // Count only continuous playable seconds ahead of the actual playhead.
+      // Automatic HD needs sustained headroom at the viewer's playback speed.
+      const elapsed = (Date.now() - probeStart) / 1000;
+      const need = (mode === 'manual' ? 2 : Math.max(10, elapsed * 1.5)) * low.playbackRate;
+      if (bufferedAhead(high, low.currentTime) >= need && canResumeAt(high, low.currentTime)
+          && canResumeAt(low, low.currentTime)) useHigh();
+    }
+    button.addEventListener('click', () => {
+      if (mode !== 'low') return useLow();
+      update('manual');
+      probe();
+    });
+    high.addEventListener('loadedmetadata', () => matchTime(high, current === low ? low.currentTime : pendingTime));
+    high.addEventListener('timeupdate', () => {
+      if (current === high && high.readyState && !high.error) pendingTime = high.currentTime;
+    });
+    for (const name of ['canplay','progress','seeked']) high.addEventListener(name, checkBuffer);
+    low.addEventListener('timeupdate', checkBuffer);
+    for (const name of ['seeking','waiting','ended','webkitbeginfullscreen','enterpictureinpicture']) {
+      low.addEventListener(name, () => { if (probeTimer) useLow(); });
+    }
+    low.addEventListener('emptied', clearTimers);
+    low.addEventListener('error', () => {
+      if (!low.isConnected) return;
+      button.hidden = true;
+      if (current === high) return;
+      if (!high.src) high.src = url;
+      useHigh();
+    });
+    high.addEventListener('error', () => useLow('原畫質無法播放，已切回低畫質'));
+    for (const video of [low, high]) {
+      video.addEventListener('play', () => { if (current === video) playing = true; });
+      video.addEventListener('pause', () => {
+        if (current !== video || video.error || video.ended) return;
+        playing = false;
+        if (probeTimer) useLow();
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      });
+      video.addEventListener('playing', () => {
+        if (current !== video) return;
+        clearTimeout(stallTimer);
+        stallTimer = null;
+        if (!probeTimer) status(video === low ? '低畫質' : '原畫質', true);
+      });
+    }
+    function stalled() {
+      if (current !== high || high.paused || high.readyState >= 3 || stallTimer) return;
+      status('原畫質緩衝中…');
+      if (!low.error) stallTimer = setTimeout(() => useLow('網路較慢，已接續低畫質'), 1500);
+    }
+    high.addEventListener('waiting', stalled);
+    high.addEventListener('stalled', stalled);
+    update(mode);
+    status('正在載入低畫質…');
+    return low;
   }
   function player(id, stage, unavailable) {
     const url = videoURL('play', id);
-    const preview = intros.has(id) ? media('./previews/' + id + '.mp4') : null;
-    const original = media(url);
     const badge = document.createElement('span');
     badge.className = 'playbackStatus';
     badge.setAttribute('role', 'status');
     stage.append(badge);
-    let active = !preview;
     function status(message, brief = false) {
       if (badge.textContent !== message) badge.textContent = message;
       badge.classList.toggle('brief', brief);
       badge.hidden = !message;
     }
+    if (fullCopies.has(id)) return longPlayer(id, url, stage, status, unavailable);
+    const preview = intros.has(id) ? media('./previews/' + id + '.mp4') : null;
+    const original = media(url);
+    let active = !preview;
     function failed() {
       if (!active || !original.isConnected) return;
       status('');
@@ -156,9 +343,8 @@
     // Start buffering near the end of the short clip. Keep the full stream
     // paused until handoff so that only one element can ever produce sound.
     let start = 9, resume = true;
-    original.controls = false;
-    original.className = 'standby';
-    original.setAttribute('aria-hidden', 'true');
+    preview.setAttribute('data-intro', 'short');
+    standby(original, true);
     stage.append(original);
     // Register the second video during the same tap for mobile browsers.
     original.play().catch(() => {});
@@ -174,12 +360,8 @@
       active = true;
       start = preview.currentTime;
       preview.pause();
-      original.muted = preview.muted;
-      if (original.volume !== preview.volume) original.volume = preview.volume;
-      original.playbackRate = preview.playbackRate;
-      original.className = '';
-      original.removeAttribute('aria-hidden');
-      original.controls = true;
+      matchSettings(preview, original);
+      standby(original, false);
       const focused = document.activeElement === preview;
       preview.remove();
       preview.removeAttribute('src');
@@ -200,11 +382,7 @@
       if (original.error) return status('低畫質預覽 · 無法載入原畫質');
       const at = Math.max(start, preview.currentTime);
       const until = Math.min(at + 2, original.duration - 0.05);
-      const ranges = original.buffered;
-      let ready = false;
-      for (let i = 0; i < ranges.length; i++) {
-        if (ranges.start(i) <= at && ranges.end(i) >= until) ready = true;
-      }
+      const ready = bufferedAhead(original, at) >= until - at;
       if (ready && !preview.paused && !preview.seeking && preview.currentTime >= start) switchToOriginal();
       else status(ready ? '低畫質預覽 · 原畫質已就緒' : '低畫質預覽 · 原畫質緩衝中');
     }

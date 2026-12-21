@@ -10,8 +10,10 @@
 <title>家的時光｜家庭相簿</title>
 <link rel="icon" href="logo.svg?v=4">
 <link rel="preload" href="hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=10">
-<script src="album-service.js?v=3" defer></script>
+<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="video-viewer.css?v=1">
+<script src="album-service.js?v=4" defer></script>
+<script src="video-viewer.js?v=1" defer></script>
 <script src="app.js?v=10" defer></script>
 </head>
 <body>
@@ -74,11 +76,14 @@
  <div id="strip"></div>
 </dialog>
 <dialog id="videoViewer" aria-labelledby="videoDate">
-  <div class="vbar">
-    <strong id="videoDate"></strong>
-    <button class="round" id="closeVideo" aria-label="關閉影片" autofocus><i data-icon="close"></i></button>
+  <div class="filmFrame">
+    <div class="vbar">
+      <button type="button" id="videoZoom" class="videoZoom">全螢幕</button>
+      <strong id="videoDate"></strong>
+      <button class="round" id="closeVideo" aria-label="關閉影片" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div id="videoStage"></div>
   </div>
-  <div id="videoStage"></div>
   <p role="status" id="videoMessage" hidden>此裝置無法播放或連線中斷。<a id="videoOriginal" target="_blank" rel="noreferrer noopener">開啟原始影片</a></p>
 </dialog>
 <div id="toast" role="status" hidden></div>

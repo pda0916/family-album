@@ -99,7 +99,7 @@ dialog::backdrop{background:#18142285;backdrop-filter:blur(6px);-webkit-backdrop
 .options{display:flex;gap:9px;margin-top:19px}
 .options button{flex:1;min-height:46px}
 #viewer{width:100%;height:100%;max-width:none;max-height:none;background:#101013;color:white;overflow:hidden;padding:env(safe-area-inset-top) 0 var(--base)}
-#viewer[open]{display:grid;grid-template-rows:auto 1fr auto auto}
+#viewer[open]{display:grid;grid-template-rows:minmax(0,1fr) auto auto}
 .viewerBar{display:flex;justify-content:space-between;align-items:center;padding:8px 13px}
 .viewerBar h2{font-size:15px}
 .viewerBar .round{background:#ffffff18}

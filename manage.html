@@ -9,8 +9,10 @@
   <meta name="theme-color" content="#ffffff">
   <title>管理照片與影片｜家的時光</title>
   <link rel="icon" href="https://pda0916.github.io/family-album/logo.svg?v=4">
-  <link rel="stylesheet" href="manage.css?v=5">
-  <script type="module" src="manage.js?v=5"></script>
+  <link rel="stylesheet" href="manage.css?v=6">
+  <link rel="stylesheet" href="video-viewer.css?v=1">
+  <script src="video-viewer.js?v=1" defer></script>
+  <script type="module" src="manage.js?v=6"></script>
 </head>
 <body>
   <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -82,11 +84,14 @@
   <p id="toast" role="status" hidden></p>
 
   <dialog id="viewer" aria-labelledby="photoDate">
-    <div class="viewerBar">
-      <h2 id="photoDate"></h2>
-      <button class="round" id="closeViewer" aria-label="關閉大圖"><svg aria-hidden="true"><use href="#cross"/></svg></button>
+    <div class="filmFrame">
+      <div class="viewerBar">
+        <button type="button" id="videoZoom" class="videoZoom" hidden>全螢幕</button>
+        <h2 id="photoDate"></h2>
+        <button class="round" id="closeViewer" aria-label="關閉大圖"><svg aria-hidden="true"><use href="#cross"/></svg></button>
+      </div>
+      <div id="stage"></div>
     </div>
-    <div id="stage"></div>
     <div class="viewerBar">
       <button class="round" id="previous" aria-label="上一張"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
       <button id="pickCurrent" class="primary"></button>

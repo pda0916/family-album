@@ -173,7 +173,8 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
 #prev,#next{background:#171e213d;border:1px solid #ffffff96;backdrop-filter:blur(10px)}
 #prev:hover,#next:hover{background:#131d217d}
 #viewer,#videoViewer{width:100%;height:100%;max-width:none;max-height:none;background:#101013;color:white;overflow:hidden}
-#viewer[open],#videoViewer[open]{display:grid;grid-template-rows:auto 1fr auto}
+#viewer[open]{display:grid;grid-template-rows:auto 1fr auto}
+#videoViewer[open]{display:grid;grid-template-rows:minmax(0,1fr) auto}
 #viewer .round:hover,#videoViewer .round:hover{background:#ffffff24}
 #videoViewer{padding-bottom:env(safe-area-inset-bottom)}
 #videoStage{position:relative;min-height:0}
