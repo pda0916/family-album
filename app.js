@@ -49,7 +49,11 @@ const openingFrames=['68d61f98cb8d1d72','661bfd26687d5c3a','586db705c282ff4e',
 const fmt=n=>n.toLocaleString('zh-TW');
 const monthText=key=>key.slice(0,4)+' 年 '+Number(key.slice(5,7))+' 月';
 const dateText=d=>d.slice(0,4)+' 年 '+Number(d.slice(5,7))+' 月 '+Number(d.slice(8))+' 日';
-const src=p=>'./photos/'+p.id+'.webp';
+const photoPath=p=>'./photos/'+p.id+'.webp';
+const recoveredSources=new Map();
+const src=p=>recoveredSources.get(p.id)||photoPath(p);
+const retrySrc=p=>photoPath(p)+'?retry='+Date.now();
+const retryDelays=[450,1500];
 const position=p=>p.x+'% '+Math.max(0,Math.min(100,Math.round(p.y*1.35-14)))+'%';
 function element(tag,cls,text){
   const el=document.createElement(tag);
@@ -135,13 +139,13 @@ async function loadAlbum(){
   if(initialVideos||!photos.length)tab='memories';
   render();
 }
-function image(p,lazy=true,alt='') {
+function image(p,lazy=true,alt='',url=src(p)) {
   const img=new Image();
   img.alt=alt;img.decoding='async';img.referrerPolicy='no-referrer';
   img.loading=lazy?'lazy':'eager';
   const point=focalPoints.get(p.id);
   img.style.objectPosition=point?point[0]+'% '+point[1]+'%':position(p);
-  img.src=src(p);
+  img.src=url;
   return img;
 }
 
@@ -172,10 +176,61 @@ function badge(p){
   tag.dataset.id=p.id;
   return tag;
 }
+// Track the failed image itself: cover rotation can move it into a different
+// button while a request is in flight. Removed months must stay detached.
+const resumeTile=new WeakMap();
+function recoverTile(img,p){
+  if(!img.isConnected)return;
+  const slot=element('span','missing','載入中…');
+  slot.dataset.retryPhoto=p.id;
+  img.replaceWith(slot);
+  let attempt=0,timer,busy=false;
+  const thumb=image(p,false,'','./thumbs/'+p.id+'.webp');
+  thumb.onload=()=>{if(slot.isConnected)slot.replaceChildren(thumb);};
+  function schedule(){
+    if(!slot.isConnected||busy||timer)return;
+    const offline=navigator.onLine===false;
+    if(offline||attempt===retryDelays.length){
+      if(!slot.firstElementChild)slot.textContent=offline?'等待連線':'點開重試';
+      return;
+    }
+    if(document.hidden)return;
+    timer=setTimeout(()=>{
+      timer=null;
+      if(!slot.isConnected||document.hidden)return;
+      if(navigator.onLine===false)return schedule();
+      busy=true;
+      attempt++;
+      img.src=retrySrc(p);
+    },retryDelays[attempt]+Math.random()*250);
+  }
+  img.loading='eager';
+  img.onload=()=>{
+    if(!slot.isConnected)return;
+    recoveredSources.set(p.id,img.src);
+    img.onload=img.onerror=null;
+    slot.replaceWith(img);
+  };
+  img.onerror=()=>{busy=false;schedule();};
+  resumeTile.set(slot,()=>{
+    if(busy||timer)return;
+    attempt=0;
+    schedule();
+  });
+  schedule();
+}
+function resumePhotos(){
+  if(document.hidden||navigator.onLine===false)return;
+  for(const slot of $$('[data-retry-photo]'))resumeTile.get(slot)?.();
+  if(viewer.open&&viewing.length&&$('#stage .outline'))showPhoto(current,true);
+}
+window.addEventListener('online',resumePhotos);
+window.addEventListener('pageshow',event=>{if(event.persisted)resumePhotos();});
+document.addEventListener('visibilitychange',resumePhotos);
 function addPhoto(parent,p,eager){
   const img=image(p,!eager);
   if(eager)img.fetchPriority='high';
-  img.onerror=()=>img.replaceWith(element('span','missing','點開重試'));
+  img.onerror=()=>recoverTile(img,p);
   parent.append(img);
 }
 // The cover has its own cursor and timer, independent of the full-screen viewer.
@@ -673,31 +728,48 @@ function openViewer(items,i,play=false) {
   viewer.showModal();coverRotation?.sync();
   showPhoto(i);playing(play&&items.length>1);
 }
-function showPhoto(i){
+function showPhoto(i,force=false){
   current=(i+viewing.length)%viewing.length;
   const p=viewing[current];
   $('#vdate').textContent=dateText(p.date);
   $('#position').textContent=fmt(current+1)+' / '+fmt(viewing.length);
   setHeart($('#vheart'),p);
   $('#prev').hidden=$('#next').hidden=$('#vplay').hidden=viewing.length<2;
-  const stage=$('#stage'),large=image(p,false,dateText(p.date)+' 家庭照片');
+  const pending='[data-retry-photo="'+p.id+'"]';
+  const url=(force||$(pending))?retrySrc(p):src(p);
+  const stage=$('#stage'),large=image(p,false,dateText(p.date)+' 家庭照片',url);
   large.style.objectPosition='center';
   large.fetchPriority='high';
   const loading=document.createElement('span');loading.textContent='正在讀取照片…';
   stage.replaceChildren(loading,large);
-  large.onload=()=>loading.remove();
+  let attempts=0;
+  large.onload=()=>{
+    if(!large.isConnected)return;
+    loading.remove();
+    if(large.src.includes('?retry=')){
+      recoveredSources.set(p.id,large.src);
+      const selected=$('#strip [aria-current] img');
+      if(selected&&selected.src!==large.src)selected.src=large.src;
+    }
+    // A successful manual open repairs the wall as well as the viewer.
+    for(const slot of $$(pending))slot.replaceWith(image(p,false,'',large.src));
+  };
   large.onerror=()=>{
     if(!large.isConnected)return;
+    if(attempts<retryDelays.length&&navigator.onLine!==false){
+      setTimeout(()=>{if(large.isConnected)large.src=retrySrc(p);},retryDelays[attempts++]);
+      return;
+    }
     large.remove();playing(false);
     loading.innerHTML='這張照片目前無法讀取，請稍後再試。<button class="outline">重新載入</button>';
-    loading.querySelector('button').onclick=()=>showPhoto(current);
+    loading.querySelector('button').onclick=()=>showPhoto(current,true);
   };
   const start=Math.max(0,Math.min(viewing.length-9,current-4));
   const strip=$('#strip');strip.replaceChildren();
   for(let n=start;n<Math.min(viewing.length,start+9);n++){
     const b=document.createElement('button');b.ariaLabel='顯示第 '+(n+1)+' 張';
     if(n===current)b.setAttribute('aria-current','true');
-    b.append(image(viewing[n],false));
+    b.append(image(viewing[n],false,'',n===current?url:src(viewing[n])));
     b.onclick=()=>{playing(false);showPhoto(n);};
     strip.append(b);
   }
