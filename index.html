@@ -10,10 +10,10 @@
 <title>家的時光｜家庭相簿</title>
 <link rel="icon" href="logo.svg?v=4">
 <link rel="preload" href="hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <link rel="stylesheet" href="video-viewer.css?v=4">
 <script src="album-service.js?v=9" defer></script>
-<script src="app.js?v=14" defer></script>
+<script src="app.js?v=15" defer></script>
 </head>
 <body>
 <header id="mast" hidden>
@@ -42,7 +42,8 @@
       <span id="videoCount"></span>
     </div>
     <div id="travelBar" hidden>
-      <label><select id="tripPicker" aria-label="前往旅行行程"></select><i data-icon="down"></i></label>
+      <label><select id="tripPicker" aria-label="篩選旅行年份"></select><i data-icon="down"></i></label>
+      <button id="tripBack" hidden><i data-icon="left"></i><span>全部旅行</span></button>
       <span id="travelCount"></span>
     </div>
   </div>

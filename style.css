@@ -142,18 +142,59 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
 .memoryCaption{left:10px;right:10px;bottom:8px;display:flex;align-items:center;justify-content:space-between;font-size:14px;line-height:1.3;text-shadow:0 1px 4px #120710ad}
 .duration{font-size:13px;font-variant-numeric:tabular-nums}
 
-/* The trip picker stays with the toolbar while the outings scroll. */
-#travelBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px}
+/* The year filter and the way back share a sticky row above Travel. */
+#travelBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:9px;min-height:53px}
 #travelBar label{position:relative;min-width:0}
 #tripPicker{
-  appearance:none;min-height:44px;width:100%;border:0;border-radius:13px;
-  padding:0 32px 0 14px;background:var(--blush);color:#a5274b;font-size:16px;font-weight:650
+  appearance:none;-webkit-appearance:none;min-height:40px;width:100%;border:0;border-radius:12px;
+  padding:0 34px 0 12px;background:var(--blush);color:#b53157;font-size:15px;font-weight:650
 }
-#travelBar svg{position:absolute;width:16px;height:16px;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:#a5274b}
+#travelBar label svg{position:absolute;width:15px;height:15px;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:#b53157}
+#tripBack{min-height:44px;gap:4px;color:var(--accent);font-size:15px;white-space:nowrap}
+#tripBack svg{width:17px;stroke-width:2.2}
 #travelCount,.tripDates{font-size:14px;color:var(--sub);font-variant-numeric:tabular-nums}
 #travelCount{white-space:nowrap}
-.trip .sectionTitle{justify-content:space-between;align-items:center;padding-bottom:2px}
-.trip .sectionTitle span{white-space:nowrap}
+.tripFolders,#travelBar:has(#tripBack[hidden]){max-width:780px;margin-inline:auto}
+.folderYear{display:flex;align-items:center;gap:9px;line-height:1.3;margin:24px 0 12px;font-size:20px;font-weight:740}
+.folderYear:first-child{margin-top:17px}
+.folderYear span{font-size:13px;color:var(--sub);font-weight:450}
+.folderYear::after{content:'';flex:1;height:1px;background:var(--line);margin-left:3px}
+.folderGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
+.tripFolder{
+  display:block;align-self:start;text-align:left;min-width:0;width:100%;border-radius:14px;
+  padding-top:12px;scroll-margin-block:135px 112px
+}
+.shade0{--paper:#fce1e8;--label:#7c334b}
+.shade1{--paper:#dcefeb;--label:#255956}
+.shade2{--paper:#e3ecfb;--label:#375279}
+.shade3{--paper:#fce9cf;--label:#80532b}
+.shade4{--paper:#ebe6f9;--label:#604983}
+.shade5{--paper:#e5efda;--label:#486532}
+.folderShell{
+  position:relative;display:block;isolation:isolate;border-radius:13px;background:var(--paper);
+  padding:14px 5px 5px;box-shadow:0 2px 4px #3624260a
+}
+.folderShell::before,.folderShell::after{
+  content:'';position:absolute;z-index:-1;top:-12px;background:var(--paper)
+}
+.folderShell::before{left:0;height:27px;width:49%;border-radius:11px 8px 0 0}
+.folderShell::after{left:calc(49% - 13px);height:18px;width:25px;border-radius:0 6px 0 0;transform:skew(40deg)}
+.folderDate{
+  position:absolute;top:-8px;left:11px;letter-spacing:.035em;font-size:11.5px;line-height:15px;
+  font-weight:670;color:var(--label);font-variant-numeric:tabular-nums
+}
+.folderCover{
+  display:grid;place-items:center;position:relative;overflow:hidden;aspect-ratio:1.51;
+  border-radius:9px;box-shadow:0 0 0 2px #ffffffc4;background:#f5f3f1;color:var(--label)
+}
+.folderCover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 41%;transition:transform .3s}
+.folderCover svg{width:32px;height:32px}
+@media(hover:hover){.tripFolder:hover .folderCover img{transform:scale(1.035)}}
+.folderName{display:block;font-size:16px;font-weight:700;margin:8px 0 0 2px;line-height:1.38;overflow-wrap:anywhere;text-wrap:pretty}
+.folderCounts{display:flex;align-items:center;gap:11px;margin:4px 0 0 2px;color:var(--sub);font-size:13px;font-weight:480;line-height:1.4}
+.folderCounts span{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.folderCounts svg{width:15px;height:15px}
+.trip .sectionTitle{padding-bottom:2px}
 .tripDates{padding-bottom:12px}
 .tripGrid{--gap:4px;--rows:var(--rows6);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:1fr;gap:var(--gap)}
 .tripGrid+.tripGrid{margin-top:var(--gap)}
@@ -230,7 +271,7 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .toolbar{padding:0 16px}
   .sectionTitle{padding-inline:16px}
   #calendar{padding:0 10px}
-  #videoCalendar,#travelBar,.tripDates{padding-inline:16px}
+  #videoCalendar,#travelBar,.tripDates,.tripFolders{padding-inline:16px}
   .tripGrid{--rows:var(--rows4);grid-template-columns:repeat(4,minmax(0,1fr))}
   #paging{padding-inline:16px}
 }
@@ -308,7 +349,12 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   :is(#manageVideos,#manageTravel) svg{display:none}
   #travelBar,.tripDates,.trip .sectionTitle{padding-inline:10px}
   #travelCount{font-size:13px}
-  #tripPicker{padding-left:10px}
+  #tripPicker{font-size:14px;padding-inline:9px 28px}
+  .tripFolders{padding-inline:12px}
+  .folderGrid{gap:16px 10px}
+  .folderName{font-size:14px}
+  .folderDate{font-size:10.5px;left:8px}
+  .folderCounts{font-size:12px;gap:8px}
   .coverLabel{flex-direction:column;align-items:flex-start;gap:2px}
   .coverLabel strong{font-size:26px}
   .coverControls{gap:5px}

@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const paths = {
+  picture:'<rect x="3" y="3.5" width="18" height="17" rx="3"/><path d="m3 16 4-4q1-1 2 0l3 3 3-4q1-1.4 2 0l4 5"/><circle cx="9" cy="8.5" r="1.3"/>',
   suitcase:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M9 6V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v2M8 6v14m8-14v14M7 20v1.5M17 20v1.5"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.5m3.5 0h.5m3.5 0h.5M8 17.5h.5m3.5 0h.5"/>',
   lock:'<rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
@@ -455,7 +456,7 @@ function navigate(target,keep=false){
   if(tab==='memories'||tab==='travel')url.searchParams.set('tab',tab);
   else url.searchParams.delete('tab');
   if(tab==='travel')url.searchParams.delete('month');
-  if(url.href!==location.href)history.replaceState(null,'',url);
+  if(url.href!==location.href)history.replaceState({albumTab:tab},'',url);
   if(!familyLoaded&&(tab==='wall'||tab==='saved')){
     $('#album').hidden=$('#mast').hidden=$('#dock').hidden=true;
     $('#status').hidden=false;
@@ -466,7 +467,10 @@ function navigate(target,keep=false){
   window.scrollTo(0,0);
 }
 $('.brand').onclick=e=>{e.preventDefault();period=photos[0]?.period||'';layout='collage';navigate('wall');};
-$$('[data-tab]').forEach(b=>b.onclick=()=>navigate(b.dataset.tab));
+$$('[data-tab]').forEach(b=>b.onclick=()=>{
+  if(b.dataset.tab==='travel'&&tab==='travel'&&history.state?.travel?.trip)history.back();
+  else navigate(b.dataset.tab);
+});
 
 // Videos have their own dates and scroll position, independent of the photo filters.
 const videoViewer=$('#videoViewer');
@@ -604,12 +608,84 @@ async function memories(){
 }
 // Keep travel media separate, even when dates coincide with family photos.
 let travelItems=[], travelRequest=0, tripObserver;
-const tripPicker=$('#tripPicker');
+const tripPicker=$('#tripPicker'),tripBack=$('#tripBack');
+// Cover choices from the two-column preview, keyed by the public photo alias.
+// Only match items still in the filtered catalogue, never an old array index.
+const tripCovers=new Set([
+  '765170c2ca9776ac','a91e4d88cb42c9f5','29362ca4d295eb95','efa8b5bec04aa65f',
+  'e282e6c5ee60c853','cf662dbd258f10cb','185f618c5c815b61','81fee7c575bbf75d',
+  'b685c6626c4a7041','1deaadbc33a56442','d6027eb1046c4c9d','d5efcb4451f2287b',
+  '3b0910d8d00dc7a5','064639d2494ce69a','54c608f4097bd190','da88587dbc6932bb',
+  '0dc51a6a2550cb18','0c9167af4603ef84','d1e9d6470747fa22','bfe45092f50fee6a'
+]);
 tripPicker.onchange=()=>{
-  const trip=$$('.trip')[Number(tripPicker.value)];
-  if(tripPicker.value&&trip)window.scrollBy(0,trip.getBoundingClientRect().top-$('#mast').getBoundingClientRect().bottom);
-  tripPicker.selectedIndex=0;
+  history.replaceState({travel:{year:tripPicker.value}},'');
+  renderTrips(true);
 };
+function openTrip(title,folder){
+  const list={year:tripPicker.value,focus:title,top:folder.getBoundingClientRect().top};
+  history.replaceState({travel:list},'');
+  history.pushState({travel:{...list,trip:title}},'');
+  renderTrips(true);
+}
+tripBack.onclick=()=>history.back();
+window.addEventListener('popstate',({state})=>{
+  if(!state?.travel&&!state?.albumTab)return;
+  if(viewer.open)viewer.close();
+  if(videoViewer.open)videoViewer.close();
+  if(modal.open)modal.close();
+  if(state.travel&&tab==='travel'&&travelItems.length)renderTrips(true);
+  else navigate(state.travel?'travel':state.albumTab);
+});
+
+function observePoster(img,url){
+  if(posterObserver){
+    img.dataset.poster=url;
+    posterObserver.observe(img);
+  }else img.src=url;
+}
+function tripFolder(trip){
+  const {title,start,items,stills,index}=trip;
+  const folder=button('tripFolder','',title,()=>openTrip(title,folder));
+  folder.classList.add('shade'+index%6);
+  const shell=element('span','folderShell');
+  const date=start.slice(5,7)+' 月 '+start.slice(8)+' 日';
+  const cover=element('span','folderCover');
+  shell.append(element('span','folderDate',date),cover);
+  const pool=stills.length?stills:items;
+  const chosen=pool.find(item=>tripCovers.has(item.id))||pool[0];
+  const fallback=pool.find(item=>item!==chosen);
+  const img=new Image();
+  img.alt='';img.decoding='async';img.loading='lazy';img.referrerPolicy='no-referrer';
+  if(chosen.id==='d5efcb4451f2287b')img.style.objectPosition='center 10%';
+  const url=window.albumService.travelUrl('poster',chosen.id);
+  let triedFallback=false;
+  img.onerror=()=>{
+    if(!img.isConnected)return;
+    if(!triedFallback){
+      triedFallback=true;
+      img.style.objectPosition='';
+      img.src=fallback?window.albumService.travelUrl('poster',fallback.id):url+'?retry=1';
+    }else cover.innerHTML=icon('picture');
+  };
+  cover.append(img);
+  observePoster(img,url);
+  const counts=element('span','folderCounts');
+  for(const [name,n,unit] of [['picture',stills.length,'張'],['film',items.length-stills.length,'部']]){
+    if(!n)continue;
+    const count=element('span');
+    count.innerHTML=icon(name);
+    count.append(fmt(n)+' '+unit);
+    counts.append(count);
+  }
+  folder.setAttribute('aria-label','開啟'+title+'，'+dateText(start)+'，'+tripCount(items));
+  folder.append(shell,element('span','folderName',title),counts);
+  return folder;
+}
+function tripCount(items){
+  const photos=items.filter(i=>i.kind==='photo').length,videos=items.length-photos;
+  return [photos&&fmt(photos)+' 張照片',videos&&fmt(videos)+' 部影片'].filter(Boolean).join(' · ');
+}
 function travelTile(item,stills,index){
   const video=item.kind==='video';
   const label=item.trip+'，'+dateText(item.date)+(video?'，播放影片':'，查看照片');
@@ -633,14 +709,10 @@ function travelTile(item,stills,index){
     play.innerHTML=icon('play');
     b.append(play);
   }
-  if(posterObserver){
-    img.dataset.poster=url;
-    posterObserver.observe(img);
-  }else img.src=url;
+  observePoster(img,url);
   return b;
 }
-// Leave enough space for unloaded rows so the trip picker and the scroll
-// position stay accurate even when a trip contains hundreds of photos.
+// Keep the scroll position stable while loading long trips in sections.
 function tripGrids(section,items,stills){
   const size=48; // whole rows at all three column counts
   let photoIndex=0;
@@ -660,7 +732,7 @@ function tripGrids(section,items,stills){
     tripObserver.observe(grid);
   }
 }
-function renderTrips(){
+function renderTrips(restore=false){
   posterObserver?.disconnect();
   tripObserver?.disconnect();
   tripObserver=null;
@@ -669,8 +741,24 @@ function renderTrips(){
     wall.replaceChildren(element('p','empty','目前沒有旅行照片或影片。'));
     return;
   }
+  const state=history.state?.travel||{};
+  const trips=[];
+  for(const [title,items] of groupBy(travelItems,'trip')){
+    const dates=items.map(item=>item.date).sort();
+    const start=dates[0],end=dates.at(-1);
+    const stills=items.filter(item=>item.kind==='photo');
+    trips.push({title,items,stills,start,end,year:end.slice(0,4),index:trips.length});
+  }
+  const years=groupBy(trips,'year');
+  const year=years.has(state.year)?state.year:'';
+  const current=trips.find(t=>t.title===state.trip);
+  if(state.trip&&!current){
+    // The last item in the open folder was removed.
+    history.replaceState({travel:{year}},'');
+    restore=true;
+  }
   if('IntersectionObserver' in window){
-    if(travelItems.length>400){
+    if(current&&current.items.length>400){
       tripObserver=new IntersectionObserver(entries=>{
         for(const {target,isIntersecting} of entries){
           if(!target.isConnected)continue;
@@ -691,37 +779,57 @@ function renderTrips(){
       }
     },{rootMargin:'280px 0px'});
   }
-  const trips=groupBy(travelItems,'trip');
-  const count=travelItems.filter(p=>p.kind==='photo').length;
-  $('#travelCount').textContent=fmt(count)+' 張照片 · '+fmt(travelItems.length-count)+' 部影片';
-  $('#summary').textContent='旅行，'+trips.size+' 趟，'+$('#travelCount').textContent;
-  tripPicker.replaceChildren(new Option('選擇行程',''));
   $('#travelBar').hidden=false;
-  const sections=[];
-  let yearGroup;
-  for(const [title,items] of trips){
-    const year=items[0].date.slice(0,4)+' 年';
-    if(yearGroup?.label!==year){
-      yearGroup=document.createElement('optgroup');
-      yearGroup.label=year;
-      tripPicker.append(yearGroup);
-    }
-    yearGroup.append(new Option(title,String(sections.length)));
+  tripPicker.parentElement.hidden=!!current;
+  tripBack.hidden=!current;
+  if(current){
+    const {title,start,end,items,stills}=current;
+    const backLabel=year?year+' 年':'全部旅行';
+    tripBack.querySelector('span').textContent=backLabel;
+    tripBack.setAttribute('aria-label','返回'+backLabel+'資料夾');
+    const count=tripCount(items);
+    $('#travelCount').textContent=count;
+    $('#summary').textContent=title+'，'+count;
     const section=element('section','trip');
-    const heading=element('h3','sectionTitle',title);
-    const stills=items.filter(item=>item.kind==='photo');
-    const totals=[];
-    if(stills.length)totals.push(stills.length+' 張');
-    if(items.length>stills.length)totals.push((items.length-stills.length)+' 部');
-    heading.append(element('span','',totals.join(' · ')));
-    const dates=items.map(item=>item.date).sort();
-    const start=dates[0],end=dates.at(-1);
     const range=start===end?dateText(start):dateText(start)+' 至 '+(start.slice(0,7)===end.slice(0,7)?Number(end.slice(-2))+' 日':dateText(end));
-    section.append(heading,element('p','tripDates',range));
+    section.append(element('h3','sectionTitle',title),element('p','tripDates',range));
     tripGrids(section,items,stills);
-    sections.push(section);
+    wall.replaceChildren(section);
+    if(restore){
+      window.scrollTo(0,0);
+      tripBack.focus({preventScroll:true});
+    }
+    return;
   }
-  wall.replaceChildren(...sections);
+  const list=year?years.get(year):trips;
+  const count=tripCount(year?list.flatMap(t=>t.items):travelItems);
+  $('#travelCount').textContent=count;
+  $('#summary').textContent='旅行，'+list.length+' 趟，'+count;
+  tripPicker.replaceChildren(new Option('全部年份',''));
+  const folders=element('div','tripFolders');
+  let focus;
+  for(const y of [...years.keys()].sort().reverse()){
+    tripPicker.add(new Option(y+' 年',y));
+    if(year&&year!==y)continue;
+    const group=years.get(y);
+    const heading=element('h3','folderYear',y+' 年');
+    heading.append(element('span','',group.length+' 趟'));
+    const grid=element('div','folderGrid');
+    for(const trip of group){
+      const folder=tripFolder(trip);
+      if(trip.title===state.focus)focus=folder;
+      grid.append(folder);
+    }
+    folders.append(heading,grid);
+  }
+  tripPicker.value=year;
+  wall.replaceChildren(folders);
+  if(restore){
+    if(focus){
+      window.scrollBy(0,focus.getBoundingClientRect().top-state.top);
+      focus.focus({preventScroll:true});
+    }else window.scrollTo(0,0);
+  }
 }
 async function travel(){
   const request=++travelRequest;
@@ -732,7 +840,7 @@ async function travel(){
     const {rows}=await window.albumService.loadTravel();
     if(request!==travelRequest||tab!=='travel')return;
     travelItems=rows.map(([id,date,kind,trip])=>({id,date,kind,trip}));
-    renderTrips();
+    renderTrips(true);
   }catch{
     if(request!==travelRequest||tab!=='travel')return;
     state.textContent='暫時無法讀取旅行清單，請檢查網路後再試。';
