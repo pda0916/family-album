@@ -16,6 +16,7 @@ const types = {
 let type = new URLSearchParams(location.search).get('type') === 'videos' ? 'videos' : 'photos';
 let media = types[type];
 let all = [], keys = [], current = '', position = 0;
+let previewItems = [];
 let authenticated = false, removing = false, loading = false, renewing = false;
 let toastTimer, saveTimer, lastRenewal = 0, frame = 0;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -252,9 +253,9 @@ function populate(group) {
     const pick = card.querySelector('.pick');
     pick.setAttribute('aria-label', '選取 ' + label);
     pick.setAttribute('aria-pressed', String(selected.has(photo.id)));
-    pick.prepend(image(photo));
     pick.onclick = () => toggle(photo);
     const zoom = card.querySelector('.zoom');
+    zoom.prepend(image(photo));
     zoom.setAttribute('aria-label', (type === 'videos' ? '播放 ' : '放大 ') + label);
     if (type === 'videos') {
       zoom.querySelector('use').setAttribute('href', '#play');
@@ -262,10 +263,10 @@ function populate(group) {
       if (duration) {
         const badge = text('span', duration);
         badge.className = 'duration';
-        pick.append(badge);
+        zoom.append(badge);
       }
     }
-    zoom.onclick = () => preview(all.indexOf(photo));
+    zoom.onclick = () => preview(all.indexOf(photo), all);
     photo.tile.replaceChildren(card);
   });
 }
@@ -421,7 +422,7 @@ function updateSelection() {
   $('count').textContent = '已選 ' + selected.size + ' ' + media.unit;
   $('actions').hidden = !selected.size;
   if (viewer.open) {
-    const checked = selected.has(all[position].id);
+    const checked = selected.has(previewItems[position].id);
     $('pickCurrent').textContent = checked ? '取消選取' : '選取這' + media.unit;
     $('pickCurrent').setAttribute('aria-pressed', String(checked));
   }
@@ -475,9 +476,9 @@ function playVideo(photo) {
   video.play().catch(() => {});
 }
 
-function preview(index) {
-  const items = all;
-  if (!authenticated || !items?.[index]) return;
+function preview(index, items = previewItems) {
+  if (!authenticated || removing || !items?.[index]) return;
+  previewItems = items;
   position = index;
   const photo = items[index];
   $('photoDate').textContent = dateLabel(photo.date) + ' · ' + (index + 1) + ' / ' + items.length;
@@ -490,15 +491,23 @@ function preview(index) {
   else $('stage').append(image(photo, true));
   updateSelection();
 }
-$('pickCurrent').onclick = () => toggle(all[position]);
+$('pickCurrent').onclick = () => toggle(previewItems[position]);
 $('previous').onclick = () => preview(position-1);
 $('next').onclick = () => preview(position+1);
 $('closeViewer').onclick = () => viewer.close();
 viewer.onclose = () => {
   if (viewer.open) return;
   stopPreview();
-  const photo = all[position];
-  if (authenticated && photo) photo.tile.scrollIntoView({block:'nearest'});
+  const photo = previewItems[position];
+  previewItems = [];
+  if (!authenticated) return;
+  if (confirm.open) {
+    if (!selected.size) confirm.close();
+    else renderReview();
+  } else if (photo) {
+    photo.tile.scrollIntoView({block:'nearest'});
+    saveProgress();
+  }
 };
 viewer.onkeydown = e => {
   if (e.target.tagName === 'VIDEO') return;
@@ -519,24 +528,40 @@ $('stage').ontouchend = e => {
 function updateQuestion() {
   $('question').textContent = '要移除這 ' + selected.size + ' ' + media.unit + media.name + '嗎？';
 }
-$('review').onclick = () => {
-  if (!authenticated || !selected.size || removing) return;
-  $('removeError').textContent = '';
+function renderReview() {
   updateQuestion();
-  $('selection').replaceChildren();
-  for (const photo of selected.values()) {
+  const list = $('selection');
+  const offset = list.scrollTop;
+  list.replaceChildren();
+  for (const [index, photo] of [...selected.values()].entries()) {
+    const tile = document.createElement('article');
+    const previewButton = document.createElement('button');
+    previewButton.type = 'button';
+    previewButton.className = 'zoom';
+    previewButton.setAttribute('aria-haspopup', 'dialog');
+    previewButton.setAttribute('aria-label', '預覽已選的第 ' + (index+1) + ' ' + media.unit + media.name);
+    previewButton.append(image(photo));
+    previewButton.onclick = () => preview(index, [...selected.values()]);
     const keep = document.createElement('button');
+    keep.type = 'button';
+    keep.className = 'pick';
     keep.setAttribute('aria-label', '保留 ' + dateLabel(photo.date) + ' 的這' + media.unit + media.name);
-    keep.append(image(photo), text('b', '×'));
+    keep.append(text('b', '×'));
     keep.onclick = () => {
       if (removing) return;
       toggle(photo);
-      keep.remove();
       if (!selected.size) confirm.close();
-      else updateQuestion();
+      else renderReview();
     };
-    $('selection').append(keep);
+    tile.append(previewButton, keep);
+    list.append(tile);
   }
+  list.scrollTop = offset;
+}
+$('review').onclick = () => {
+  if (!authenticated || !selected.size || removing) return;
+  $('removeError').textContent = '';
+  renderReview();
   confirm.showModal();
 };
 $('cancel').onclick = () => confirm.close();
@@ -549,7 +574,7 @@ function removeBusy(busy) {
   $('remove').textContent = busy ? '正在移除…' : '確認移除';
 }
 $('remove').onclick = async () => {
-  if (!authenticated || !confirm.open || removing || !selected.size || selected.size > limit) return;
+  if (!authenticated || !confirm.open || viewer.open || removing || !selected.size || selected.size > limit) return;
   const ids = [...selected.keys()];
   $('removeError').textContent = '';
   removeBusy(true);

@@ -66,17 +66,18 @@ input::placeholder{font-size:16px;letter-spacing:0}
 .sheet{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
 #grid h2{display:flex;align-items:baseline;gap:10px;padding:12px 12px 8px;font-size:16px;font-variant-numeric:tabular-nums}
 #grid h2 span{font-weight:500;font-size:14px;color:var(--muted)}
-article,#selection button{position:relative;aspect-ratio:1;overflow:hidden;background:#f3f1f2;color:var(--muted);font-size:12px}
+article{position:relative;aspect-ratio:1;overflow:hidden;background:#f3f1f2;color:var(--muted);font-size:12px}
 article{scroll-margin-block:calc(104px + env(safe-area-inset-top)) calc(76px + var(--base))}
-.pick{position:absolute;inset:0;width:100%;height:100%;outline-offset:-3px!important}
-.pick img,#selection img{width:100%;height:100%;object-fit:cover}
-.mark,#selection b{position:absolute;top:4px;right:4px;width:19px;height:19px;display:grid;place-items:center;border-radius:50%;border:1.5px solid #fff;background:#1915183d;box-shadow:0 1px 4px #1b0f1d55;color:white}
+.zoom{position:absolute;inset:0;width:100%;height:100%;outline-offset:-3px!important}
+.zoom img{width:100%;height:100%;object-fit:cover}
+.pick{position:absolute;right:0;top:0;width:min(46%,40px);aspect-ratio:1;min-height:0;outline-offset:-3px!important}
+.mark,#selection b{position:absolute;top:4px;right:4px;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;border:1.5px solid #fff;background:#19151855;box-shadow:0 1px 4px #1b0f1d55;color:white}
 .mark svg{visibility:hidden;width:14px;height:14px;stroke-width:3}
-.pick[aria-pressed=true]:before{position:absolute;content:'';inset:0;border:3px solid var(--accent);background:#af1a532b}
-.pick[aria-pressed=true] .mark{background:var(--accent);width:21px;height:21px}
+article:has(.pick[aria-pressed=true]) .zoom:after{position:absolute;content:'';inset:0;border:3px solid var(--accent);background:#af1a532b;pointer-events:none}
+.pick[aria-pressed=true] .mark{background:var(--accent)}
 .pick[aria-pressed=true] .mark svg{visibility:visible}
-.zoom{position:absolute;bottom:0;left:0;width:min(32px,46%);min-height:0;aspect-ratio:1;color:white;outline-offset:-3px!important}
-.zoom svg{height:22px;width:22px;padding:4px;background:#17131e85;border-radius:50%;stroke-width:2.1}
+.indicator{position:absolute;bottom:4px;left:4px;color:white;pointer-events:none}
+.indicator svg{height:22px;width:22px;padding:4px;background:#17131e85;border-radius:50%;stroke-width:2.1}
 .duration{position:absolute;right:4px;bottom:5px;padding:1px 3px;border-radius:4px;color:white;background:#101013a6;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
 #actions,#toast{position:fixed;left:50%;transform:translateX(-50%);z-index:3;border-radius:99px;width:min(calc(100% - 24px),460px);box-shadow:0 4px 32px #22162230,0 1px 4px #24112110}
 #actions{display:flex;justify-content:space-between;align-items:center;gap:4px;background:#fffffff2;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid #ffffffbf;bottom:var(--base);padding:7px;font-size:14px}
@@ -93,7 +94,7 @@ dialog::backdrop{background:#18142285;backdrop-filter:blur(6px);-webkit-backdrop
 #notice{font-size:14px;color:#414046}
 .tip{font-size:13px;color:var(--muted);margin:14px 0 8px}
 #selection{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;max-height:37dvh;overflow:auto;overscroll-behavior:contain}
-#selection button{border-radius:10px;outline-offset:-3px}
+#selection article{border-radius:10px;scroll-margin-block:4px}
 #selection b{width:23px;height:23px;font-size:19px;font-weight:500;line-height:1;border:1px solid #fffa;background:#14111999}
 .options{display:flex;gap:9px;margin-top:19px}
 .options button{flex:1;min-height:46px}
@@ -143,9 +144,8 @@ dialog::backdrop{background:#18142285;backdrop-filter:blur(6px);-webkit-backdrop
   .sheet{grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:4px}
   #grid h2{padding:16px 0 9px;font-size:17px}
   article{border-radius:5px;scroll-margin-block-start:75px}
-  .mark{width:21px;height:21px;top:6px;right:6px}
-  .zoom{width:37px}
-  .zoom svg{width:25px;height:25px;padding:5px}
+  .mark{width:24px;height:24px;top:6px;right:6px}
+  .indicator svg{width:25px;height:25px;padding:5px}
   #actions{font-size:15px;padding:9px 9px 9px 20px}
   .viewerBar{padding-inline:25px}
 }
