@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=3';
+import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=4';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -451,28 +451,24 @@ $('clear').onclick = () => {
 };
 
 function stopPreview() {
-  const video = $('stage').querySelector('video');
+  for (const video of $('stage').querySelectorAll('video')) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
   $('stage').replaceChildren();
-  if (!video) return;
-  video.pause();
-  video.removeAttribute('src');
-  video.load();
 }
 
 function playVideo(photo) {
-  const video = window.albumService.player(photo.id);
-  video.addEventListener('error', () => {
-    // Let the shared player try its fallback source before offering a direct link.
-    setTimeout(() => {
-      if (!video.isConnected || !video.error || !viewer.open) return;
-      const link = text('a', '開啟原始影片');
-      link.href = window.albumService.videoOriginal(photo.id);
-      link.target = '_blank';
-      link.rel = 'noreferrer noopener';
-      $('viewerMessage').replaceChildren('此裝置無法播放或連線中斷。', link);
-    }, 0);
+  const video = window.albumService.player(photo.id, $('stage'), () => {
+    if (!viewer.open) return;
+    const link = text('a', '開啟原始影片');
+    link.href = window.albumService.videoOriginal(photo.id);
+    link.target = '_blank';
+    link.rel = 'noreferrer noopener';
+    $('viewerMessage').replaceChildren('此裝置無法播放或連線中斷。', link);
   });
-  $('stage').append(video);
+  $('stage').prepend(video);
   video.play().catch(() => {});
 }
 
@@ -509,6 +505,7 @@ viewer.onclose = () => {
     saveProgress();
   }
 };
+window.addEventListener('pagehide', stopPreview);
 viewer.onkeydown = e => {
   if (e.target.tagName === 'VIDEO') return;
   if (e.key === 'ArrowLeft') preview(position-1);

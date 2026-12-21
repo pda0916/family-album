@@ -178,6 +178,11 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
 #videoViewer{padding-bottom:env(safe-area-inset-bottom)}
 #videoStage{position:relative;min-height:0}
 #videoStage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+video.standby{opacity:0;pointer-events:none}
+.playbackStatus{position:absolute;z-index:2;top:10px;left:50%;transform:translateX(-50%);padding:6px 13px;border-radius:99px;background:#101013c9;color:white;font-size:13px;font-weight:500;white-space:nowrap;pointer-events:none}
+.playbackStatus.brief{animation:hidePlaybackStatus .2s ease 1.6s forwards}
+@keyframes hidePlaybackStatus{to{opacity:0}}
+@media(prefers-reduced-motion:reduce){.playbackStatus.brief{display:none}}
 #videoMessage{font-size:15px;text-align:center;padding:8px 12px}
 #videoOriginal{color:#ffa3bb;text-decoration:underline;min-height:44px}
 .vbar,.vbar>div{display:flex;align-items:center;gap:14px}

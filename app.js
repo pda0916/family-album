@@ -411,29 +411,29 @@ const videoViewer=$('#videoViewer');
 let videos=[], videoMonths=new Map(), videoPeriod='', posterObserver, videoFrame;
 let videoRequest=0, playingVideo='';
 function openVideo({id,date}){
-  const player=window.albumService.player(id);
   playingVideo=id;
   $('#videoDate').textContent=dateText(date);
   $('#videoMessage').hidden=true;
   $('#videoOriginal').href=window.albumService.videoOriginal(id);
-  player.addEventListener('error',()=>{
-    if(player.isConnected)$('#videoMessage').hidden=false;
+  const stage=$('#videoStage');
+  const player=window.albumService.player(id,stage,()=>{
+    if(videoViewer.open&&playingVideo===id)$('#videoMessage').hidden=false;
   });
-  player.addEventListener('playing',()=>$('#videoMessage').hidden=true);
-  $('#videoStage').replaceChildren(player);
+  stage.prepend(player);
   videoViewer.showModal();
   player.play().catch(()=>{});
 }
 $('#closeVideo').onclick=()=>videoViewer.close();
 videoViewer.onclose=()=>{
+  if(videoViewer.open)return;
   playingVideo='';
-  const player=$('#videoStage video');
-  if(player){
+  const stage=$('#videoStage');
+  for(const player of stage.querySelectorAll('video')){
     player.pause();
-    player.remove();
     player.removeAttribute('src');
     player.load();
   }
+  stage.replaceChildren();
   $('#videoOriginal').removeAttribute('href');
 };
 window.addEventListener('pagehide',()=>{if(videoViewer.open)videoViewer.close();});

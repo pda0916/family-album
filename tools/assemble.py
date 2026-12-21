@@ -1,6 +1,7 @@
 """Build a Pages directory from verified, curated photo packages only."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from datetime import date
 import io
 import json
 import os
@@ -71,6 +72,20 @@ def thumbnail(source):
         tile.save(source.parent.parent / "thumbs" / source.name, "WEBP", quality=75, method=3)
 
 
+def additions(data):
+    """Only accept dated photo records from the local monthly review."""
+    rows = json.loads(data)
+    if not isinstance(rows, list):
+        raise ValueError("Invalid monthly index")
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 7 or not re.fullmatch(r"[0-9a-f]{16}", row[0])
+                or date.fromisoformat(row[1]).isoformat() != row[1] or row[2] != ""
+                or not all(type(n) is int for n in row[3:]) or row[3] not in (0, 1)
+                or not 0 <= row[4] <= 100 or not 0 <= row[5] <= 100):
+            raise ValueError("Invalid monthly photo record")
+    return filter_index({"rows": rows, "features": []})["rows"]
+
+
 def main():
     folder = ROOT / "_site"
     (folder / "photos").mkdir(parents=True, exist_ok=False)
@@ -79,11 +94,15 @@ def main():
         shutil.copyfile(ROOT / filename, folder / filename)
     specs = (ROOT / "media.tsv").read_text(encoding="utf8").strip().splitlines()
     files = set()
+    extra = []
     with ThreadPoolExecutor(4) as pool:
         for raw in pool.map(download, specs):
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
                 for entry in z.infolist():
                     name = entry.filename
+                    if name == "photos/additions.json" and entry.file_size <= 1_000_000:
+                        extra.extend(additions(z.read(entry)))
+                        continue
                     if not re.fullmatch(r"photos/(album\.json|[0-9a-f]{16}\.webp)", name):
                         raise ValueError("Unexpected file in web package")
                     if name.endswith(".webp") and not visible(Path(name).stem):
@@ -99,6 +118,11 @@ def main():
                     (folder / name).write_bytes(data)
                     files.add(name)
     index = json.loads((folder / "photos/album.json").read_text(encoding="utf8"))
+    if extra:
+        index["rows"].extend(extra)
+        index["rows"].sort(key=lambda row: row[1], reverse=True)
+        (folder / "photos/album.json").write_text(
+            json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     expected = {"photos/" + r[0] + ".webp" for r in index["rows"]}
     if (set(index) != {"rows", "features"} or files != expected | {"photos/album.json"}
             or any("photos/" + r[0] + ".webp" not in expected for r in index["features"])
