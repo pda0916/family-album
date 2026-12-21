@@ -6,63 +6,54 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
-<meta name="theme-color" content="#fcfaf5">
+<meta name="theme-color" content="#ffffff">
 <title>家的時光｜家庭相簿</title>
-<link rel="icon" href="logo.svg">
+<link rel="icon" href="logo.svg?v=4">
 <link rel="preload" href="hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=3">
-<script src="app.js?v=3" defer></script>
+<link rel="stylesheet" href="style.css?v=4">
+<script src="app.js?v=4" defer></script>
 </head>
 <body>
-<header><div class="wrap header">
-  <a href="./" class="brand"><img src="logo.svg" width="45" height="42" alt="">家的時光</a>
-  <nav aria-label="相簿導覽" hidden>
-    <button data-tab="wall" aria-current="page"><i data-icon="photos"></i>時光牆</button>
-    <button data-tab="months"><i data-icon="book"></i>月份相簿</button>
-    <button data-tab="saved"><i data-icon="heart"></i>我的收藏</button>
-  </nav>
-  <div id="tools" hidden>
-    <button id="share" class="solid" aria-label="分享相簿"><i data-icon="share"></i>分享<span>相簿</span></button>
+<header id="mast" hidden>
+  <div class="wrap">
+    <div class="toolbar">
+      <a href="./" class="brand" aria-label="家的時光，回到最新月份"><img src="logo.svg?v=4" width="35" height="33" alt=""><span>家的時光</span></a>
+      <h1>
+        <label id="yearLabel"><span id="yearText"></span><i data-icon="down"></i>
+          <select id="year" aria-label="選擇年份"></select>
+        </label>
+        <span id="pageTitle" hidden></span>
+      </h1>
+      <button id="settings" class="round" aria-label="篩選與顯示方式" title="篩選與顯示方式"><i data-icon="tune"></i></button>
+      <button id="playAll" class="round" aria-label="播放精選回憶" title="播放精選回憶" hidden><i data-icon="play"></i></button>
+    </div>
+    <div id="calendar">
+      <button id="overview" aria-label="月份相簿" title="月份相簿"><i data-icon="grid"></i></button>
+      <button id="newer" class="skip" aria-label="較新的月份"><i data-icon="left"></i></button>
+      <div id="months" role="group" aria-label="選擇月份"></div>
+      <button id="older" class="skip" aria-label="較早的月份"><i data-icon="right"></i></button>
+    </div>
   </div>
-</div></header>
+</header>
 <main class="wrap">
   <div id="status" role="status">正在翻開相簿…</div>
   <noscript>請啟用 JavaScript 來閱讀家庭相簿。</noscript>
-  <div id="album" hidden>
-   <section id="hero" aria-label="精選回憶">
-    <div id="banner"></div>
-    <div class="story">
-     <span class="eyebrow"><i data-icon="spark"></i>精選回憶</span>
-     <h1 id="headline"></h1>
-     <div id="when"></div>
-     <button class="play" id="play"><i data-icon="play"></i>播放回憶</button>
-    </div>
-    <div id="dots"></div>
-    <div class="arrows"><button class="round" id="back" aria-label="上一個回憶"><i data-icon="left"></i></button>
-    <button class="round" id="forward" aria-label="下一個回憶"><i data-icon="right"></i></button></div>
-   </section>
-   <section id="collection" aria-labelledby="heading">
-    <div class="bar">
-     <div class="title"><h2 id="heading"></h2><span id="count" aria-live="polite"></span></div>
-     <div class="filters">
-      <label id="yearLabel" class="filter"><i data-icon="calendar"></i><span>所有年份</span><i data-icon="down"></i><select id="year" aria-label="篩選年份"></select></label>
-      <label class="filter"><span>所有月份</span><i data-icon="down"></i><select id="month" aria-label="篩選月份"></select></label>
-      <label class="filter"><i data-icon="users"></i><span>全部人物</span><i data-icon="down"></i><select id="people" aria-label="篩選人物"><option value="">全部人物</option><option value="1">多人合照</option><option value="0">單人入鏡</option></select></label>
-     </div>
-     <div class="switch" id="layout" role="group" aria-label="顯示方式">
-       <button aria-label="按日分組" title="按日分組" aria-pressed="true" id="byDay"><i data-icon="grid"></i></button>
-       <button aria-label="展開所有照片" title="展開所有照片" aria-pressed="false" id="byPhoto"><i data-icon="tiles"></i></button>
-     </div>
-    </div>
-    <div id="note"></div>
-    <div id="grid"></div>
-    <button id="more" class="outline" hidden>顯示更多<i data-icon="down"></i></button>
-    <div id="empty" hidden></div>
-   </section>
-  </div>
+  <section id="album" hidden aria-labelledby="summary">
+    <h2 id="summary" aria-live="polite" class="sr"></h2>
+    <div id="notice" hidden></div>
+    <div id="wall"></div>
+    <div id="paging"></div>
+  </section>
 </main>
+<nav id="dock" aria-label="相簿導覽" hidden>
+  <button data-tab="wall"><i data-icon="home"></i>相簿</button>
+  <button data-tab="group"><i data-icon="users"></i>合照</button>
+  <button data-tab="memories"><i data-icon="film"></i>回憶</button>
+  <button data-tab="saved"><i data-icon="heart"></i>收藏</button>
+  <button id="share"><i data-icon="share"></i>分享</button>
+</nav>
 <button class="round" id="top" hidden aria-label="回到頂端"><i data-icon="up"></i></button>
-<dialog id="modal" aria-labelledby="shareTitle"><button class="close round" aria-label="關閉"><i data-icon="close"></i></button><div id="dialogBody"></div></dialog>
+<dialog id="modal" aria-labelledby="sheetTitle"><button class="close round" aria-label="關閉"><i data-icon="close"></i></button><div id="dialogBody"></div></dialog>
 <dialog id="viewer" aria-label="瀏覽照片">
  <div class="vbar">
    <div><strong id="vdate"></strong> <span id="position"></span></div>
