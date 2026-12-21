@@ -1,0 +1,68 @@
+name: Prepare large-video previews
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: family-intros
+  cancel-in-progress: false
+permissions: {}
+
+jobs:
+  encode:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install encoder
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Prepare the first ten seconds
+        run: python tools/intros.py "$RUNNER_TEMP/batches" --shard ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previews-${{ matrix.part }}
+          path: ${{ runner.temp }}/batches/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  save:
+    needs: encode
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: previews-*
+          path: ${{ runner.temp }}/batches
+          merge-multiple: true
+      - name: Recheck visibility and save verified packages to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/intros.py "$RUNNER_TEMP/batches"
+      - name: Record new packages
+        run: |
+          [ -s intros.tsv ] || exit 0
+          git add -- intros.tsv tools/intro-done.sha256
+          git diff --staged --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Record verified large-video previews'
+          git pull --rebase origin main
+          git push origin HEAD:main

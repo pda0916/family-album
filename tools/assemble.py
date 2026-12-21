@@ -17,9 +17,10 @@ from selection import filter_index, visible
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def download(line):
+def download(line, preview=False):
     asset_id, name, checksum = line.split()
-    if not asset_id.isdigit() or not re.fullmatch(r"web-\d+\.zip", name):
+    pattern = r"intro-\d+-\d+\.zip" if preview else r"web-\d+\.zip"
+    if not asset_id.isdigit() or not re.fullmatch(pattern, name):
         raise ValueError("Invalid media package")
     local = os.getenv("LOCAL_PACKAGES")
     if local:
@@ -30,6 +31,37 @@ def download(line):
     if hashlib.sha256(raw).hexdigest() != checksum:
         raise ValueError(f"Integrity check failed for {name}")
     return raw
+
+
+def assemble_previews(folder):
+    """Only publish clips from verified packages. Respect the same removals as the player."""
+    dest = folder / "previews"
+    dest.mkdir()
+    manifest = ROOT / "intros.tsv"
+    specs = manifest.read_text(encoding="ascii").splitlines() if manifest.exists() else []
+    allowed = set((ROOT / "tools/intro-plan.sha256").read_text(encoding="ascii").split()) if specs else set()
+    seen = set()
+    size = 0
+    with ThreadPoolExecutor(4) as pool:
+        for raw in pool.map(lambda line: download(line, preview=True), specs):
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                for entry in z.infolist():
+                    match = re.fullmatch(r"previews/([0-9a-f]{16})\.mp4", entry.filename)
+                    if not match or not 24 <= entry.file_size <= 1_000_000:
+                        raise ValueError("Unexpected preview package entry")
+                    key = match.group(1)
+                    if not visible(key):
+                        continue
+                    if hashlib.sha256(key.encode("ascii")).hexdigest() not in allowed or key in seen:
+                        raise ValueError("Unplanned or duplicate clip")
+                    data = z.read(entry)
+                    if data[4:8] != b"ftyp" or b"moov" not in data or b"mdat" not in data:
+                        raise ValueError("Invalid MP4 container")
+                    (dest / (key + ".mp4")).write_bytes(data)
+                    seen.add(key)
+                    size += len(data)
+    (dest / "index.json").write_text(json.dumps(sorted(seen), separators=(",", ":")), encoding="ascii")
+    print(f"Verified {len(seen)} video previews ({size // 1_000_000} MB).")
 
 
 def thumbnail(source):
@@ -77,6 +109,7 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(thumbnail, (folder / name for name in expected)))
     print(f"Verified {len(expected)} photographs and generated matching thumbnails.")
+    assemble_previews(folder)
 
 
 if __name__ == "__main__":
