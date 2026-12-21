@@ -17,6 +17,7 @@ import requests
 from PIL import Image
 from sync import input_url, safe_cache, stamp, save
 from selection import group_flag, public_id, visible
+from similarity import aligned_matches, choose_unique, describe
 
 
 
@@ -192,6 +193,15 @@ def main():
             rows.append([id_,date,time,multi,x,y,255 if id_ in picks else rank])
             report["selected"] += 1
     rows.sort(key=lambda r:(r[1],r[2],r[0]),reverse=True)
+    if len(rows) > 1:
+        paths = [cache / "thumbs" / (row[0] + ".jpg") for row in rows]
+        vectors, quality = describe(paths)
+        matches = aligned_matches(rows, paths)
+        priority = {s[0] for s in settings.get("features", [])}
+        redundant = choose_unique(rows, vectors, quality, priority, matches)
+        report["similar"] = len(redundant)
+        rows = [row for i, row in enumerate(rows) if i not in redundant]
+        report["selected"] = len(rows)
     ids = {r[0] for r in rows}
     features = [s for s in settings.get("features",[]) if s[0] in ids]
     export(cache, code, rows, features, hashes)

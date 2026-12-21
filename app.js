@@ -27,6 +27,8 @@ const storageName='family-wall:'+new URL('./',base).pathname;
 let photos=[], features=[], favorites=new Set();
 let tab='wall', layout='collage', people='', period='', periods=[], collections=new Map();
 let toastTimer, viewing=[], current=0, interval, changed=false;
+const coverDelay=3000;
+let coverRotation=null, coverPaused=false;
 const wall=$('#wall');
 const calendarView=()=>tab==='wall'||tab==='group';
 const monthName=key=>Number(key.slice(5,7))+'月';
@@ -38,8 +40,7 @@ const focalPoints=new Map([
   ['a77e6bc572c07a5c',[52,34]], ['3adbefab70aa7d46',[43,47]],
   ['83a3f9184a45e511',[58,15]], ['f6aa57c681d636d7',[36,39]],
   ['d30f6b527086cf18',[17,45]], ['eeed32b9d3449765',[60,54]],
-  ['87d4857766e24bc5',[54,25]], ['90197ab3d9705791',[52,16]],
-  ['1cec3e540cd9530e',[51,31]]
+  ['87d4857766e24bc5',[54,25]], ['90197ab3d9705791',[52,16]]
 ]);
 const openingFrames=['68d61f98cb8d1d72','661bfd26687d5c3a','586db705c282ff4e',
                      'ee39ab3d13e1e8b6','9439f6fc33b0819e','2c2df91f4a39ea6c'];
@@ -65,9 +66,13 @@ function dialog(title,content,cls=''){
   modal.className=cls;
   $('#dialogBody').innerHTML='<h2 id="sheetTitle">'+title+'</h2>'+content;
   modal.showModal();
+  coverRotation?.sync();
 }
 $('.close').onclick=()=>modal.close();
-modal.addEventListener('close',()=>$('#dialogBody').replaceChildren());
+modal.addEventListener('close',()=>{
+  $('#dialogBody').replaceChildren();
+  coverRotation?.sync();
+});
 modal.onclick=e=>{
   if(e.target!==modal)return;
   const b=modal.getBoundingClientRect();
@@ -173,11 +178,83 @@ function addPhoto(parent,p,eager){
   img.onerror=()=>img.replaceWith(element('span','missing','點開重試'));
   parent.append(img);
 }
+// The cover has its own cursor and timer, independent of the full-screen viewer.
+function rotatingCover(frame,photo,list,slots){
+  let shown=0, candidate=1, timer, observer, inView=true;
+  let next=image(list[candidate],false);
+  const controls=element('div','coverControls');
+  const toggle=button('coverToggle','','',()=>{
+    coverPaused=!coverPaused;
+    updateToggle();
+    sync();
+  });
+  function updateToggle(){
+    toggle.innerHTML=icon(coverPaused?'play':'pause');
+    toggle.setAttribute('aria-label',coverPaused?'繼續輪播封面':'暫停輪播封面');
+  }
+  function visible(){
+    return frame.isConnected&&inView&&!document.hidden&&!viewer.open&&!modal.open;
+  }
+  function sync(){
+    clearTimeout(timer);
+    next.onload=next.onerror=null;
+    if(visible()&&!coverPaused)timer=setTimeout(advance,coverDelay);
+  }
+  function advance(){
+    clearTimeout(timer);
+    const incoming=next;
+    function swap(){
+      incoming.onload=incoming.onerror=null;
+      if(!visible())return;
+      if(incoming.naturalWidth){
+        // Swap with the corresponding tile so no photo appears twice in the grid.
+        const thumb=slots[candidate];
+        const previous=shown;
+        const outgoing=photo.querySelector('img,.missing');
+        const label=photo.getAttribute('aria-label');
+        outgoing.replaceWith(incoming);
+        thumb.querySelector('img,.missing').replaceWith(outgoing);
+        thumb.querySelector('.loved').replaceWith(badge(list[previous]));
+        thumb.setAttribute('aria-label',label);
+        thumb.onclick=()=>openViewer(list,previous);
+        slots[previous]=thumb;
+        slots[candidate]=photo;
+        shown=candidate;
+        const p=list[shown];
+        photo.querySelector('.loved').replaceWith(badge(p));
+        photo.setAttribute('aria-label',dateText(p.date)+'，第 '+fmt(shown+1)+' 張照片');
+      }
+      // Keep the current picture on a failed download and try the following one.
+      candidate=(candidate+1)%list.length;
+      if(candidate===shown)candidate=(candidate+1)%list.length;
+      next=image(list[candidate],false);
+      sync();
+    }
+    if(incoming.complete)swap();
+    else incoming.onload=incoming.onerror=swap;
+  }
+  photo.onclick=()=>openViewer(list,shown);
+  updateToggle();
+  controls.append(toggle,button('coverNext','right','下一張封面照片',advance));
+  frame.append(controls);
+  if('IntersectionObserver' in window){
+    observer=new IntersectionObserver(([entry])=>{
+      if(inView!==entry.isIntersecting){inView=entry.isIntersecting;sync();}
+    });
+    observer.observe(frame);
+  }
+  return {sync,dispose(){
+    clearTimeout(timer);
+    observer?.disconnect();
+    next.onload=next.onerror=null;
+  }};
+}
 function photoGrid(items,key,style=layout){
   const panel=element('div','panel');
   const grid=element('div','grid '+style);
   const cards=style==='saved'?items.map(p=>({p})):frames(items);
   const list=cards.map(c=>c.p);
+  const slots=[];
   cards.forEach(({p,day},i)=>{
     const main=style==='collage'&&i===0;
     const frame=element('article','frame'+(main?' cover':''));
@@ -198,9 +275,8 @@ function photoGrid(items,key,style=layout){
     }
     b.append(badge(p));
     frame.append(b);
-    if(main&&list.length>1){
-      frame.append(button('play','play','播放本月照片',()=>openViewer(list,0,true)));
-    }
+    slots.push(b);
+    if(main&&list.length>1)coverRotation=rotatingCover(frame,b,list,slots);
     grid.append(frame);
   });
   panel.append(grid);
@@ -388,6 +464,8 @@ function monthly(direction){
   }
 }
 function render(direction=0){
+  coverRotation?.dispose();
+  coverRotation=null;
   const show=calendarView();
   const title=tab==='saved'?'我的收藏':'精選回憶';
   $('#yearLabel').hidden=$('#calendar').hidden=$('#settings').hidden=!show;
@@ -405,6 +483,7 @@ function render(direction=0){
   if(show)monthly(direction);
   else if(tab==='saved')savedPhotos();
   else memories();
+  coverRotation?.sync();
 }
 function swipe(element,fn){
   let start=null;
@@ -442,7 +521,8 @@ function favorite(p){
 }
 function openViewer(items,i,play=false) {
   viewing=items;changed=false;
-  viewer.showModal();showPhoto(i);playing(play&&items.length>1);
+  viewer.showModal();coverRotation?.sync();
+  showPhoto(i);playing(play&&items.length>1);
 }
 function showPhoto(i){
   current=(i+viewing.length)%viewing.length;
@@ -492,9 +572,13 @@ viewer.onclose=()=>{
   playing(false);viewing=[];
   $('#strip').replaceChildren();$('#stage').replaceChildren();
   if(tab==='saved'&&changed)render();
+  coverRotation?.sync();
 };
 viewer.onkeydown=e=>{
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();move(e.key==='ArrowRight'?1:-1);}
 };
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&interval)playing(false);});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&interval)playing(false);
+  coverRotation?.sync();
+});
 loadAlbum();

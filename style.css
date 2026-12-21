@@ -75,17 +75,19 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
 .photo img,.monthCover img,.memory img{width:100%;height:100%;object-fit:cover;transition:transform .42s}
 @media(hover:hover){
   .photo:hover img,.monthCover:hover img,.memory:hover img{transform:scale(1.035)}
-  .play:hover{background:#ffffff50}
+  .coverControls button:hover{background:#ffffff50}
 }
 .cover{grid-column:span 3;grid-row:span 3}
 .cover:only-child{grid-column:1/-1;grid-row:span 4}
 .cover .photo:after,.dayLabel:before,.monthCover:after,.memory:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,#14121c87,transparent 31%)}
-.coverLabel,.play,.loved,.monthCaption,.dayLabel,.memoryCaption{position:absolute;z-index:1}
+.coverLabel,.coverControls,.loved,.monthCaption,.dayLabel,.memoryCaption{position:absolute;z-index:1}
 .coverLabel{display:flex;align-items:baseline;gap:14px;left:6%;bottom:5.5%;line-height:1.2;text-shadow:0 1px 6px #16081144}
 .coverLabel strong{font-size:clamp(30px,3vw,42px);letter-spacing:.02em}
 .coverLabel span{font-size:15px;font-weight:500;letter-spacing:.035em}
-.play{right:5%;bottom:5%;border:1.5px solid #fff9;border-radius:50%;width:48px;height:48px;backdrop-filter:blur(14px);background:#ffffff25}
-.play svg{width:22px;height:22px;margin-left:2px}
+.coverControls{right:5%;bottom:5%;display:flex;align-items:center;gap:10px}
+.coverControls button{width:48px;height:48px;border:1.5px solid #fffb;border-radius:50%;background:#17131e45;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.coverNext svg{width:23px;height:23px;stroke-width:2.6}
+.coverToggle svg{width:18px;height:18px}
 .loved{right:8px;top:8px;filter:drop-shadow(0 1px 3px #1e022052)}
 .loved svg,#vheart[aria-pressed=true] svg{fill:#f45881;stroke:white}
 .loved svg{width:19px;height:19px}
@@ -200,8 +202,10 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .coverLabel{left:5.5%;bottom:5.5%;gap:10px}
   .coverLabel strong{font-size:30px}
   .coverLabel span{font-size:13px}
-  .play{width:41px;height:41px;bottom:5%;right:5%}
-  .play svg{width:18px;height:18px}
+  .coverControls{gap:8px}
+  .coverControls button{width:44px;height:44px}
+  .coverNext svg{width:21px;height:21px}
+  .coverToggle svg{width:16px;height:16px}
   .days{--cols:2}
   .dayLabel{font-size:14px}
   .sectionTitle{padding-top:13px;margin:0;font-size:17px}
