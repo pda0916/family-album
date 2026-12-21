@@ -609,15 +609,7 @@ async function memories(){
 // Keep travel media separate, even when dates coincide with family photos.
 let travelItems=[], travelRequest=0, tripObserver;
 const tripPicker=$('#tripPicker'),tripBack=$('#tripBack');
-// Cover choices from the two-column preview, keyed by the public photo alias.
-// Only match items still in the filtered catalogue, never an old array index.
-const tripCovers=new Set([
-  '765170c2ca9776ac','a91e4d88cb42c9f5','29362ca4d295eb95','efa8b5bec04aa65f',
-  'e282e6c5ee60c853','cf662dbd258f10cb','185f618c5c815b61','81fee7c575bbf75d',
-  'b685c6626c4a7041','1deaadbc33a56442','d6027eb1046c4c9d','d5efcb4451f2287b',
-  '3b0910d8d00dc7a5','064639d2494ce69a','54c608f4097bd190','da88587dbc6932bb',
-  '0dc51a6a2550cb18','0c9167af4603ef84','d1e9d6470747fa22','bfe45092f50fee6a'
-]);
+let selectedCovers=new Set();
 tripPicker.onchange=()=>{
   history.replaceState({travel:{year:tripPicker.value}},'');
   renderTrips(true);
@@ -653,7 +645,7 @@ function tripFolder(trip){
   const cover=element('span','folderCover');
   shell.append(element('span','folderDate',date),cover);
   const pool=stills.length?stills:items;
-  const chosen=pool.find(item=>tripCovers.has(item.id))||pool[0];
+  const chosen=window.albumService.tripCover(stills,selectedCovers)||pool[0];
   const fallback=pool.find(item=>item!==chosen);
   const img=new Image();
   img.alt='';img.decoding='async';img.loading='lazy';img.referrerPolicy='no-referrer';
@@ -837,8 +829,9 @@ async function travel(){
   state.setAttribute('role','status');
   wall.replaceChildren(state);
   try{
-    const {rows}=await window.albumService.loadTravel();
+    const {rows,covers}=await window.albumService.loadTravel();
     if(request!==travelRequest||tab!=='travel')return;
+    selectedCovers=covers;
     travelItems=rows.map(([id,date,kind,trip])=>({id,date,kind,trip}));
     renderTrips(true);
   }catch{
@@ -1057,15 +1050,21 @@ async function checkRemovals(){
   if(!items.length)return;
   refreshing=true;
   try{
-    const hidden=new Set(await window.albumService.removedIds(items.map(p=>p.id)));
-    if(!hidden.size)return;
+    const {hidden,covers}=await window.albumService.changes(items.map(p=>p.id),tab==='travel');
     if(tab==='travel'&&travelItems===items){
+      const changed=covers&&(covers.size!==selectedCovers.size||[...covers].some(id=>!selectedCovers.has(id)));
+      if(changed)selectedCovers=covers;
+      if(!hidden.size){
+        if(changed&&!history.state?.travel?.trip)renderTrips();
+        return;
+      }
       if(hidden.has(playingVideo))videoViewer.close();
       if(viewer.open&&viewing.some(p=>hidden.has(p.id)))viewer.close();
       travelItems=items.filter(p=>!hidden.has(p.id));
       renderTrips();
       return;
     }
+    if(!hidden.size)return;
     if(photos.some(p=>hidden.has(p.id)))return location.reload();
     if(tab==='memories'&&videos.some(p=>hidden.has(p.id))){
       if(hidden.has(playingVideo))videoViewer.close();
@@ -1077,7 +1076,9 @@ async function checkRemovals(){
 }
 window.addEventListener('pageshow',event=>{if(event.persisted)checkRemovals();});
 window.addEventListener('online',checkRemovals);
-window.addEventListener('storage',event=>{if(event.key?.startsWith('family:removed:'))checkRemovals();});
+window.addEventListener('storage',event=>{
+  if(event.key?.startsWith('family:removed:')||(tab==='travel'&&event.key==='family:travel-cover'))checkRemovals();
+});
 setInterval(checkRemovals,60000);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&interval)playing(false);

@@ -1,4 +1,4 @@
-import './album-service.js?v=10';
+import './album-service.js?v=11';
 const {request,load,remember,digest} = window.albumService;
 // A tab can survive reload or back navigation. Never keep the PIN or use localStorage for login.
 const key = 'family:admin:' + location.pathname;
@@ -42,6 +42,11 @@ export async function loadItems(type) {
   requireLogin();
   if (type === 'travel') return window.albumService.loadTravel();
   return type === 'videos' ? window.albumService.loadVideos() : load();
+}
+export async function saveCover(id, reset) {
+  const result = await authorized('cover', {id, reset});
+  if (result.id !== (reset ? null : id)) throw new Error('請重新整理以確認旅行封面。');
+  try { localStorage.setItem('family:travel-cover', String(Date.now())); } catch {}
 }
 export async function removeItems(ids) {
   requireLogin();

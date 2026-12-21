@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=11';
+import {login, loadItems, removeItems, saveCover, logout, hasSession, renew} from './manage-api.js?v=12';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -19,6 +19,8 @@ let type = Object.hasOwn(types, requested) ? requested : 'photos';
 let media = types[type];
 let all = [], keys = [], current = '', position = 0;
 let previewItems = [];
+let selectedCovers = new Set(), savingCover = null;
+const tripCovers = new Map();
 let authenticated = false, removing = false, loading = false, renewing = false;
 let toastTimer, saveTimer, lastRenewal = 0, frame = 0;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -87,6 +89,7 @@ function clearGrid() {
   near?.disconnect();
   all = []; keys = []; current = '';
   months.clear(); selected.clear();
+  tripCovers.clear(); selectedCovers.clear();
   for (const id of ['grid','selection','year','month']) $(id).replaceChildren();
   for (const id of ['status','calendar','library','actions','toast','total']) $(id).hidden = true;
 }
@@ -221,7 +224,7 @@ async function refresh() {
   for (const id of ['logout', ...Object.keys(types)]) $(id).disabled = true;
   status('正在載入' + media.name + '…');
   try {
-    const {rows} = await loadItems(type);
+    const {rows, covers = new Set()} = await loadItems(type);
     if (!authenticated) return;
     const unique = new Map();
     for (const [id, date, detail, tripTitle] of rows) {
@@ -234,6 +237,9 @@ async function refresh() {
       unique.set(id, {id, date, period:date.slice(0, 7), video, seconds, trip});
     }
     all = [...unique.values()];
+    selectedCovers = covers;
+    $('coverTip').hidden = type !== 'travel';
+    updateTripCovers();
     if (type !== 'travel') all.sort((a, b) => b.date.localeCompare(a.date));
     const ids = media.pending?.selected;
     selected.clear();
@@ -252,6 +258,37 @@ async function refresh() {
 }
 $('retry').onclick = () => authenticated ? refresh() : resume();
 
+
+function markCover(zoom, active) {
+  if (!zoom) return;
+  if (!active) {
+    zoom.querySelector('.coverBadge')?.remove();
+    zoom.removeAttribute('aria-description');
+    return;
+  }
+  const badge = text('span', '封面');
+  badge.className = 'coverBadge';
+  zoom.append(badge);
+  zoom.setAttribute('aria-description', '目前的旅行資料夾封面');
+}
+
+// Group across month boundaries, including photos whose thumbnails are not mounted.
+function updateTripCovers() {
+  if (type !== 'travel') return;
+  const groups = new Map();
+  for (const photo of all) {
+    if (photo.video) continue;
+    if (!groups.has(photo.trip)) groups.set(photo.trip, []);
+    groups.get(photo.trip).push(photo);
+  }
+  for (const old of tripCovers.values()) markCover(old.tile?.querySelector('.zoom'), false);
+  tripCovers.clear();
+  for (const [trip, stills] of groups) {
+    const cover = window.albumService.tripCover(stills, selectedCovers);
+    tripCovers.set(trip, cover);
+    markCover(cover.tile?.querySelector('.zoom'), true);
+  }
+}
 
 // Keep the layout of the entire timeline, but mount image controls only near the viewport.
 function populate(group) {
@@ -276,6 +313,7 @@ function populate(group) {
         zoom.append(badge);
       }
     }
+    if (tripCovers.get(photo.trip) === photo) markCover(zoom, true);
     zoom.onclick = () => preview(all.indexOf(photo), all);
     photo.tile.replaceChildren(card);
   });
@@ -469,12 +507,59 @@ function stopPreview() {
   window.albumService.stopPlayer($('stage'));
 }
 
+function updatePreviewInfo() {
+  const photo = previewItems[position];
+  if (!photo) return;
+  const isCover = tripCovers.get(photo.trip) === photo;
+  const manual = isCover && selectedCovers.has(photo.id);
+  const action = $('coverAction');
+  action.hidden = type !== 'travel' || photo.video;
+  action.disabled = !!savingCover || (isCover && !manual);
+  action.textContent = savingCover === photo ? '儲存中…' :
+    manual ? '恢復預設' : isCover ? '預設封面' : '設為封面';
+  $('photoDate').textContent = (isCover ? '目前封面 · ' : '') + (photo.trip ? photo.trip + ' · ' : '') +
+    dateLabel(photo.date) + ' · ' + (position + 1) + ' / ' + previewItems.length;
+}
+
+$('coverAction').onclick = async () => {
+  const photo = previewItems[position];
+  if (!authenticated || type !== 'travel' || !photo || photo.video || savingCover || removing) return;
+  const old = tripCovers.get(photo.trip);
+  const reset = old === photo && selectedCovers.has(photo.id);
+  if (old === photo && !reset) return;
+  $('viewerMessage').textContent = '';
+  savingCover = photo;
+  $('remove').disabled = true;
+  updatePreviewInfo();
+  let message;
+  try {
+    await saveCover(photo.id, reset);
+    if (!authenticated || !all.includes(photo)) return;
+    lastRenewal = Date.now();
+    selectedCovers.delete(old.id);
+    if (!reset) selectedCovers.add(photo.id);
+    updateTripCovers();
+    message = reset ? '已恢復預設封面。' : '已設為旅行資料夾封面。';
+  } catch (error) {
+    if (!authenticated || !all.includes(photo)) return;
+    if (error.code === 'AUTH') return expired();
+    message = error.message || '封面儲存失敗，請稍後再試。';
+  } finally {
+    savingCover = null;
+    $('remove').disabled = removing;
+    if (viewer.open) updatePreviewInfo();
+    if (confirm.open) updateQuestion();
+  }
+  if (viewer.open && previewItems[position] === photo) $('viewerMessage').textContent = message;
+  else if (!viewer.open && !confirm.open) toast(message);
+};
+
 function preview(index, items = previewItems) {
   if (!authenticated || removing || !items?.[index]) return;
   previewItems = items;
   position = index;
   const photo = items[index];
-  $('photoDate').textContent = (photo.trip ? photo.trip + ' · ' : '') + dateLabel(photo.date) + ' · ' + (index + 1) + ' / ' + items.length;
+  updatePreviewInfo();
   $('closeViewer').setAttribute('aria-label', photo.video ? '關閉影片' : '關閉大圖');
   stopPreview();
   $('viewerMessage').textContent = '';
@@ -522,6 +607,7 @@ $('stage').ontouchend = e => {
 };
 
 function updateQuestion() {
+  $('coverNotice').hidden = ![...selected.values()].some(photo => tripCovers.get(photo.trip) === photo);
   $('question').textContent = '要移除這 ' + selected.size + ' ' + media.unit + media.name + '嗎？';
 }
 function renderReview() {
@@ -537,6 +623,7 @@ function renderReview() {
     previewButton.setAttribute('aria-haspopup', 'dialog');
     previewButton.setAttribute('aria-label', '預覽已選的第 ' + (index+1) + ' ' + media.unit + media.name);
     previewButton.append(image(photo));
+    if (tripCovers.get(photo.trip) === photo) markCover(previewButton, true);
     if (type === 'travel' && photo.video) {
       const indicator = $('card').content.querySelector('.indicator').cloneNode(true);
       indicator.querySelector('use').setAttribute('href', '#play');
@@ -575,7 +662,7 @@ function removeBusy(busy) {
   $('remove').textContent = busy ? '正在移除…' : '確認移除';
 }
 $('remove').onclick = async () => {
-  if (!authenticated || !confirm.open || viewer.open || removing || !selected.size || selected.size > limit) return;
+  if (!authenticated || !confirm.open || viewer.open || removing || savingCover || !selected.size || selected.size > limit) return;
   const ids = [...selected.keys()];
   $('removeError').textContent = '';
   removeBusy(true);
@@ -592,6 +679,8 @@ $('remove').onclick = async () => {
   confirm.close();
   const anchor = captureAnchor(selected);
   all = all.filter(photo => !selected.has(photo.id));
+  for (const id of ids) selectedCovers.delete(id);
+  updateTripCovers();
   selected.clear();
   render(anchor);
   toast('已移除 ' + ids.length + ' ' + media.unit + '，pCloud 原始檔已保留。');

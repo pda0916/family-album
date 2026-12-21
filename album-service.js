@@ -38,6 +38,8 @@
         PASSWORD:'管理密碼不正確，請再試一次。',
         LIMIT:'嘗試次數過多，請稍後再試。',
         AUTH:'登入已逾時，請重新登入。',
+        COVER:'只能指定旅行資料夾中的照片。',
+        COVER_CHANGED:'這張照片或封面已變更，請重新整理後再試。',
         IDS:'請選擇 1 至 50 個項目。'
       };
       const failure = new Error(messages[value.error] || '管理服務暫時無法使用，請稍後重試。');
@@ -58,11 +60,14 @@
     }
     return {rows:data.rows.filter(([id])=>keep.has(id)),features:(data.features||[]).filter(([id])=>keep.has(id))};
   }
-  async function refresh() {
-    const {removed} = await request('removed');
+  function coverSet(ids) {
+    return new Set(Array.isArray(ids) ? ids.filter(id => aliasPattern.test(id)) : []);
+  }
+  async function refresh(travel = false) {
+    const {removed,covers} = await request(travel ? 'removed?travel=1' : 'removed');
     if (!Array.isArray(removed) || !removed.every(v=>/^[a-f0-9]{64}$/.test(v))) throw new Error('相簿移除清單無法讀取。');
     remember(removed);
-    return removed;
+    return travel && Array.isArray(covers) ? coverSet(covers) : null;
   }
   async function load() {
     const [response] = await Promise.all([
@@ -71,12 +76,13 @@
     if (!response.ok) throw new Error('無法讀取照片清單。');
     return apply(await response.json());
   }
-  async function removedIds(ids) {
-    await refresh();
-    if (!known.size) return [];
-    const found = [];
-    for(const id of ids) if(known.has(await digest(id)))found.push(id);
-    return found;
+  async function changes(ids, travel) {
+    const covers = await refresh(travel);
+    const hidden = new Set();
+    if (known.size) {
+      for (const id of ids) if (known.has(await digest(id))) hidden.add(id);
+    }
+    return {hidden,covers};
   }
   async function loadVideos() {
     const {rows} = await request('videos');
@@ -88,14 +94,27 @@
     // The server already filters removals. Also respect this device's last confirmed batch.
     return apply({rows});
   }
+  // Use the same visible photos and default choices in the manager and folder grid.
+  const tripCovers=new Set([
+    '765170c2ca9776ac','a91e4d88cb42c9f5','29362ca4d295eb95','efa8b5bec04aa65f',
+    'e282e6c5ee60c853','cf662dbd258f10cb','185f618c5c815b61','81fee7c575bbf75d',
+    'b685c6626c4a7041','1deaadbc33a56442','d6027eb1046c4c9d','d5efcb4451f2287b',
+    '3b0910d8d00dc7a5','064639d2494ce69a','54c608f4097bd190','da88587dbc6932bb',
+    '0dc51a6a2550cb18','0c9167af4603ef84','d1e9d6470747fa22','bfe45092f50fee6a'
+  ]);
+  function tripCover(stills, selected) {
+    return stills.find(item => selected.has(item.id)) ||
+      stills.find(item => tripCovers.has(item.id)) || stills[0];
+  }
   async function loadTravel() {
-    const {rows} = await request('travel');
+    const {rows,covers} = await request('travel');
     if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 4 &&
         aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
         ['photo','video'].includes(row[2]) && typeof row[3] === 'string' && row[3].trim())) {
       throw new Error('無法讀取旅行清單，請稍後再試。');
     }
-    return apply({rows});
+    const visible = await apply({rows});
+    return {rows:visible.rows, covers:coverSet(covers)};
   }
   function videoURL(route, id) {
     if (!aliasPattern.test(id)) throw new Error('無效的影片代號。');
@@ -227,5 +246,5 @@
     video.src = original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
     play();
   }
-  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,durationLabel,player,stopPlayer};
+  window.albumService = {request,load,changes,tripCover,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,durationLabel,player,stopPlayer};
 })();
