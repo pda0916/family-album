@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=7';
+import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=8';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -481,7 +481,6 @@ function preview(index, items = previewItems) {
   previewItems = items;
   position = index;
   const photo = items[index];
-  $('videoZoom').hidden = type !== 'videos';
   $('photoDate').textContent = dateLabel(photo.date) + ' · ' + (index + 1) + ' / ' + items.length;
   stopPreview();
   $('viewerMessage').textContent = '';

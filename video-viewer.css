@@ -1,61 +1,19 @@
 .filmFrame{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0}
-.filmFrame>:first-child:has(.videoZoom:not([hidden])){
+.filmFrame>:first-child{
   gap:8px;
-  padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right));
+  padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right));
 }
-.filmFrame>:first-child:has(.videoZoom:not([hidden])) :is(h2,strong){
-  min-width:0;text-align:center;line-height:1.35;text-wrap:balance;font-size:clamp(13px,3.6vw,16px)
-}
-.filmFrame .videoZoom{
-  display:inline-flex;align-items:center;justify-content:center;flex:none;
-  min-height:50px;padding:0 17px;gap:8px;white-space:nowrap;
-  background:#fff;color:#262029;border:1px solid #ffe2eb;border-radius:999px;
-  box-shadow:0 2px 10px #0003;font-size:16px;line-height:1.25;font-weight:700;
-}
-.videoZoom svg{width:24px;height:24px;fill:none;stroke:#be2856;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.videoZoom:hover{background:#ffedf3}
-.filmFrame :is(.videoZoom,.videoFit,.videoNative,.videoQuality):focus-visible{outline:3px solid #ff81a5;outline-offset:2px}
-/* Extend the surface behind the safe areas. Only controls need the insets. */
-:root.videoExpanded,:root.videoExpanded body{background:#000;overflow:hidden;scrollbar-gutter:auto}
-.videoExpanded :is(#videoViewer,#viewer)[open]{
-  position:fixed;inset:0;width:100%;height:100%;margin:0;padding:0;background:#000;
-  grid-template-rows:minmax(0,1fr)
-}
-.videoExpanded :is(#videoViewer,#viewer)::backdrop{background:#000;backdrop-filter:none;-webkit-backdrop-filter:none}
-.videoExpanded :is(#videoViewer,#viewer)>:not(.filmFrame){display:none}
-.filmFrame.expanded{
-  position:fixed;inset:0;width:100vw;height:100%;width:100dvw;height:100dvh;
-  margin:0;padding:0;max-width:none;max-height:none;z-index:10;background:#000;
-  grid-template: minmax(0,1fr) / minmax(0,1fr);overflow:hidden
-}
-.filmFrame.expanded :is(#videoStage,#stage) video{object-fit:contain;object-position:center}
-.filmFrame.expanded.fillVideo :is(#videoStage,#stage) video{object-fit:cover}
-.filmFrame.expanded>:first-child{
-  position:absolute;z-index:4;top:calc(8px + env(safe-area-inset-top));
-  left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));
-  padding:0!important;pointer-events:none
-}
-.filmFrame.expanded>:first-child>:not(.videoZoom,.videoFit){display:none}
-.filmFrame.expanded>:first-child button{pointer-events:auto}
-.filmFrame.expanded :is(.videoZoom,.videoFit,.videoNative),.videoQuality{
-  color:white;background:#17151bdd;border:1px solid #ffffff66;border-radius:999px;box-shadow:0 1px 6px #0004
-}
-.filmFrame.expanded .videoZoom svg{stroke:white}
-.filmFrame.expanded .playbackStatus{top:calc(12px + env(safe-area-inset-top))}
-.videoFit,.videoNative,.videoQuality{
+.filmFrame>:first-child :is(h2,strong){min-width:0;line-height:1.35;text-wrap:balance}
+.filmFrame video::-webkit-media-controls-fullscreen-button{display:none}
+.videoQuality{
+  position:absolute;z-index:3;bottom:calc(76px + env(safe-area-inset-bottom));
+  right:max(12px,env(safe-area-inset-right));
+  color:white;background:#17151bdd;border:1px solid #ffffff66;border-radius:999px;box-shadow:0 1px 6px #0004;
   font-size:14px;font-weight:650;min-height:44px;padding:0 14px;white-space:nowrap
 }
-.videoNative,.videoQuality{position:absolute;z-index:3;bottom:calc(76px + env(safe-area-inset-bottom))}
-.videoNative{left:max(12px,env(safe-area-inset-left))}
-.videoQuality{right:max(12px,env(safe-area-inset-right))}
-@media(max-width:660px){
-  .filmFrame.expanded .playbackStatus{top:calc(66px + env(safe-area-inset-top))}
-}
-@media(max-width:365px){
-  .filmFrame .videoZoom{padding-inline:12px;gap:6px}
-}
+.videoQuality:focus-visible{outline:3px solid #ff81a5;outline-offset:2px}
 @media(max-height:430px){
-  .filmFrame:not(.expanded)>.vbar{padding-block:calc(4px + env(safe-area-inset-top)) 4px}
-  .filmFrame:not(.expanded)>.viewerBar{padding-block:4px}
-  .filmFrame:not(.expanded) .videoQuality{top:calc(10px + env(safe-area-inset-top));bottom:auto}
+  .filmFrame>.vbar{padding-block:calc(4px + env(safe-area-inset-top)) 4px}
+  .filmFrame>.viewerBar{padding-block:4px}
+  .filmFrame .videoQuality{top:calc(10px + env(safe-area-inset-top));bottom:auto}
 }

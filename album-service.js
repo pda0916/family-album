@@ -126,6 +126,8 @@
   function media(src) {
     const video = document.createElement('video');
     video.controls = video.playsInline = true;
+    video.setAttribute('controlslist', 'nofullscreen');
+    video.addEventListener('dblclick', event => event.preventDefault());
     video.preload = 'auto';
     if (src) video.src = src;
     return video;
@@ -172,8 +174,7 @@
     let mode = limited ? 'low' : 'auto', current = low, playing = true;
     let probeTimer, stallTimer, probeStart, pendingTime = 0;
     const labels = {auto:'固定低畫質',low:'切換原畫質',manual:'取消切換',high:'切回低畫質'};
-    const nativeLow = () => low.webkitDisplayingFullscreen || document.fullscreenElement === low ||
-      document.webkitFullscreenElement === low || document.pictureInPictureElement === low;
+    const lowInPicture = () => document.pictureInPictureElement === low;
     function update(next) {
       mode = next;
       button.textContent = labels[mode];
@@ -235,7 +236,7 @@
       status('原畫質', true);
     }
     function probe() {
-      if (probeTimer || !low.isConnected || current !== low || nativeLow()) return;
+      if (probeTimer || !low.isConnected || current !== low || lowInPicture()) return;
       probeStart = Date.now();
       probeTimer = setTimeout(() => useLow('已維持低畫質'), mode === 'auto' ? 8000 : 15000);
       high.src = url;
@@ -248,7 +249,7 @@
             low.duration - low.currentTime > 30 && bufferedAhead(low, low.currentTime) >= 5) probe();
         return;
       }
-      if (nativeLow() || document.hidden) return useLow();
+      if (lowInPicture() || document.hidden) return useLow();
       if (low.seeking || high.seeking || high.readyState < 3) return;
       // Count only continuous playable seconds ahead of the actual playhead.
       // Automatic HD needs sustained headroom at the viewer's playback speed.
@@ -268,7 +269,7 @@
     });
     for (const name of ['canplay','progress','seeked']) high.addEventListener(name, checkBuffer);
     low.addEventListener('timeupdate', checkBuffer);
-    for (const name of ['seeking','waiting','ended','webkitbeginfullscreen','enterpictureinpicture']) {
+    for (const name of ['seeking','waiting','ended','enterpictureinpicture']) {
       low.addEventListener(name, () => { if (probeTimer) useLow(); });
     }
     low.addEventListener('emptied', clearTimers);
@@ -322,12 +323,6 @@
     });
     return video;
   }
-  // Native video fullscreen is tied to one element. Reuse the buffered movie
-  // and the normal handoff when someone expands a short opening clip.
-  const introSources = new WeakMap();
-  function fullscreenSource(video) {
-    return introSources.get(video) || {video};
-  }
   function player(id, stage, unavailable, {review = false, seconds = 0} = {}) {
     const url = videoURL('play', id);
     const badge = document.createElement('span');
@@ -366,8 +361,6 @@
     // Start buffering near the end of the short clip. Keep the full stream
     // paused until handoff so that only one element can ever produce sound.
     let start = 9, resume = true;
-    preview.setAttribute('data-intro', 'short');
-    introSources.set(preview, {video:original, activate:switchToOriginal});
     standby(original, true);
     stage.append(original);
     // Register the second video during the same tap for mobile browsers.
@@ -427,5 +420,5 @@
     });
     return preview;
   }
-  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,videoOriginal,durationLabel,player,fullscreenSource};
+  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,videoOriginal,durationLabel,player};
 })();
