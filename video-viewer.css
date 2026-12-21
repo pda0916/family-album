@@ -8,8 +8,11 @@
 .videoBuffer{
   position:absolute;inset:0;z-index:1;display:grid;place-content:center;justify-items:center;
   gap:14px;padding:16px;text-align:center;background:#101013;color:white;
-  font-size:17px;font-weight:600;line-height:1.5;text-wrap:balance
+  font-size:17px;font-weight:600;line-height:1.5;text-wrap:balance;pointer-events:none
 }
+.videoBuffer.waiting{background:linear-gradient(transparent,#0009 40%,#0009 60%,transparent);text-shadow:0 1px 4px #000}
+.videoBuffer.prompt{pointer-events:auto}
+.videoBuffer.prompt a{font-size:14px;color:white;background:transparent;text-decoration:underline;text-underline-offset:3px}
 .videoBuffer progress{width:min(66vw,290px);max-width:100%;height:10px;accent-color:#f77ca0}
 .bufferDetail{color:#d7d2d6;font-size:14px;font-weight:400;font-variant-numeric:tabular-nums}
 .videoBuffer :is(button,a){

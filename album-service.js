@@ -115,167 +115,117 @@
     const minutes = Math.floor(seconds / 60);
     return (minutes >= 60 ? Math.floor(minutes / 60) + ':' + low(minutes) : minutes) + ':' + low(seconds);
   }
-  // One large GoPro MP4 has a short mdat size even though its complete movie
-  // index is intact at the end. Match both boxes before repairing the length
-  // in the playback Blob only. Sample data and byte offsets stay unchanged.
-  async function travelPlaybackBlob(file) {
-    const index = 8127856467;
-    if (file.size !== 8129238129) return file;
-    const box = new DataView(await file.slice(20, 36).arrayBuffer());
-    if (box.getUint32(0) !== 8 || box.getUint32(4) !== 0x66726565 || // free
-        box.getUint32(8) !== 0x6884f824 || box.getUint32(12) !== 0x6d646174) return file;
-    const tail = new DataView(await file.slice(index, index + 16).arrayBuffer());
-    if (tail.getUint32(0) !== file.size - index || tail.getUint32(4) !== 0x6d6f6f76 || // moov
-        tail.getUint32(12) !== 0x6d766864) return file; // mvhd
-    box.setUint32(0, 1);
-    box.setUint32(4, 0x6d646174); // mdat, extended size
-    box.setBigUint64(8, BigInt(index - 20));
-    return new Blob([file.slice(0, 20), box, file.slice(36)], {type:file.type});
-  }
-  // An object URL is created only for a complete original. The native player
-  // cannot start a second network request or play an incomplete download.
+  // Let the browser start on the first playable segment and fetch later
+  // ranges as needed. A stage owns a single stream, including in the manager.
   const players = new WeakMap();
   function stopPlayer(stage) {
     players.get(stage)?.();
     players.delete(stage);
     stage.replaceChildren();
   }
-  function player(id, stage, travel = false) {
+  function player(id, stage, travel = false, resume = 0) {
     stopPlayer(stage);
-    const xhr = new XMLHttpRequest();
+    const original = travel ? travelUrl('original', id) : videoOriginal(id);
+    const video = document.createElement('video');
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.controls = true;
+    video.setAttribute('controlslist', 'nofullscreen');
+    video.addEventListener('dblclick', event => event.preventDefault());
     const panel = document.createElement('div');
     const status = document.createElement('div');
     const progress = document.createElement('progress');
     const detail = document.createElement('div');
     panel.className = 'videoBuffer';
     status.setAttribute('role', 'status');
-    status.textContent = '原畫質影片緩衝中…';
-    progress.setAttribute('aria-label', '原畫質影片緩衝進度');
+    progress.setAttribute('aria-label', '原畫質影片緩衝中');
     detail.className = 'bufferDetail';
-    detail.textContent = '載入完整影片後開始播放';
-    panel.append(status, progress, detail);
-    stage.append(panel);
+    stage.append(video, panel);
 
-    let closed = false, timer, video, url;
+    let closed = false, started = false, waiting = false, failed = false, timer;
+    const events = new AbortController();
+    const listen = (name, fn) => video.addEventListener(name, fn, {signal:events.signal});
+    function release() {
+      events.abort();
+      clearTimeout(timer);
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
     players.set(stage, () => {
       closed = true;
-      clearTimeout(timer);
-      xhr.abort();
-      if (video) {
-        video.onloadeddata = video.oncanplay = video.onerror = null;
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      }
-      if (url) URL.revokeObjectURL(url);
+      release();
     });
-
     function action(message, label, run) {
       clearTimeout(timer);
+      waiting = false;
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label;
       button.onclick = run;
       status.textContent = message;
+      panel.className = 'videoBuffer prompt';
       panel.replaceChildren(status, button);
       panel.hidden = false;
     }
-    function failed() {
-      if (closed) return;
-      action('原畫質影片緩衝失敗，請檢查網路或可用空間。', '重試', () => player(id, stage, travel));
+    function failure(unsupported = false) {
+      if (closed || failed) return;
+      failed = true;
+      const position = video.currentTime || resume;
+      release();
+      action(unsupported ? '此瀏覽器可能不支援這部影片的原始格式。' : '影片載入中斷，請檢查網路後重試。',
+        '重試', () => player(id, stage, travel, position));
+      const link = document.createElement('a');
+      link.href = original + '?download=1';
+      link.textContent = '下載原始影片';
+      panel.append(link);
     }
-    function watchDownload() {
-      // Limit inactivity, not total time. Large originals can take many minutes.
+    function watch() {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        xhr.abort();
-        failed();
-      }, 60000);
+      if (waiting) timer = setTimeout(() => failure(), 60000);
     }
-    function prepare(blob) {
-      clearTimeout(timer);
-      progress.value = progress.max;
-      detail.textContent = '100% · 正在準備播放';
-      video = document.createElement('video');
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.hidden = true;
-      video.setAttribute('controlslist', 'nofullscreen');
-      video.addEventListener('dblclick', event => event.preventDefault());
-      stage.prepend(video);
-
-      function unsupported() {
-        clearTimeout(timer);
-        video.oncanplay = null;
-        video.pause();
-        video.hidden = true;
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = '家庭影片' + (blob.type.startsWith('video/quicktime') ? '.mov' : '.mp4');
-        link.textContent = '下載原始影片';
-        status.textContent = '此瀏覽器無法播放這部原畫質影片。';
-        panel.replaceChildren(status, link);
-        panel.hidden = false;
-      }
-      function offerPlay() {
-        video.oncanplay = null;
-        video.hidden = true;
-        action('原畫質影片已緩衝完畢', '播放原畫質影片', play);
-      }
-      function play() {
-        clearTimeout(timer);
-        video.oncanplay = null;
-        panel.hidden = true;
-        video.hidden = false;
-        video.controls = true;
-        video.play().catch(error => {
-          if (closed || video.error || error.name === 'AbortError') return;
-          if (error.name === 'NotAllowedError') offerPlay();
-          else unsupported();
-        });
-      }
-      video.onerror = unsupported;
-      // A browser without the original video codec may only decode the audio.
-      video.onloadeddata = () => {
-        if (!video.videoWidth && !video.videoHeight) unsupported();
-      };
-      video.oncanplay = play;
-      // Some mobile browsers wait for a fresh tap even for a fully local file.
-      timer = setTimeout(offerPlay, 8000);
-      url = URL.createObjectURL(blob);
-      video.src = url;
+    function buffer() {
+      if (waiting || closed || failed) return;
+      waiting = true;
+      status.textContent = '原畫質影片緩衝中…';
+      detail.textContent = started ? '緩衝後會繼續播放' : '稍後自動播放，後續內容邊播邊載入';
+      panel.className = started ? 'videoBuffer waiting' : 'videoBuffer';
+      panel.replaceChildren(status, progress, detail);
+      panel.hidden = false;
+      watch();
     }
-
-    xhr.open('GET', travel ? travelUrl('original', id) : videoOriginal(id));
-    xhr.responseType = 'blob';
-    xhr.onprogress = event => {
-      watchDownload();
-      const mb = bytes => (bytes / 1000000).toFixed(1) + ' MB';
-      if (event.lengthComputable && event.total) {
-        const percent = Math.min(99, Math.floor(100 * event.loaded / event.total));
-        progress.max = 100;
-        progress.value = percent;
-        detail.textContent = percent + '% · ' + mb(event.loaded) + ' / ' + mb(event.total);
-      } else {
-        detail.textContent = '已載入 ' + mb(event.loaded);
-      }
-    };
-    xhr.onerror = failed;
-    xhr.onload = async event => {
-      if (closed) return;
+    function ready() {
+      waiting = false;
       clearTimeout(timer);
-      const blob = xhr.response;
-      const size = Number(xhr.getResponseHeader('Content-Length')) || event.total;
-      if (xhr.status !== 200 || !blob?.size || (size && size !== blob.size) ||
-          (blob.type && !blob.type.startsWith('video/') && blob.type !== 'application/octet-stream')) {
-        failed();
-        return;
-      }
-      const playback = travel ? await travelPlaybackBlob(blob).catch(() => blob) : blob;
-      if (!closed) prepare(playback);
-    };
-    watchDownload();
-    xhr.send();
+      panel.hidden = true;
+    }
+    function play() {
+      if (closed || failed) return;
+      buffer();
+      // Keep play() in the original tap so iOS can authorize inline audio.
+      video.play().catch(error => {
+        if (closed || failed || error.name === 'AbortError') return;
+        if (error.name === 'NotAllowedError') {
+          action('輕點播放原畫質影片', '播放原畫質影片', play);
+        } else failure(error.name === 'NotSupportedError');
+      });
+    }
+    listen('error', () => failure([3,4].includes(video.error?.code)));
+    listen('loadedmetadata', () => {
+      if (resume > 0 && resume < video.duration) video.currentTime = resume;
+    });
+    listen('loadeddata', () => {
+      if (!video.videoWidth && !video.videoHeight) failure(true);
+    });
+    listen('progress', watch);
+    listen('waiting', () => { if (!video.paused) buffer(); });
+    listen('playing', () => { started = true; ready(); });
+    listen('pause', () => { if (waiting) ready(); });
+    listen('ended', ready);
+    // Only this GoPro needs a corrected MP4 header while streaming. The
+    // download link always returns the original bytes, including its header.
+    video.src = original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
+    play();
   }
   window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,durationLabel,player,stopPlayer};
 })();
