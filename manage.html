@@ -9,9 +9,10 @@
   <meta name="theme-color" content="#ffffff">
   <title>管理照片與影片｜家的時光</title>
   <link rel="icon" href="https://pda0916.github.io/family-album/logo.svg?v=4">
-  <link rel="stylesheet" href="manage.css?v=9">
+  <link rel="stylesheet" href="manage.css?v=10">
+  <link rel="stylesheet" href="travel-folders.css?v=1">
   <link rel="stylesheet" href="video-viewer.css?v=5">
-  <script type="module" src="manage.js?v=13"></script>
+  <script type="module" src="manage.js?v=14"></script>
 </head>
 <body>
   <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -42,6 +43,16 @@
       <label><select id="month" aria-label="月份"></select><svg aria-hidden="true"><use href="#down"/></svg></label>
       <button id="older" class="round" aria-label="較早的月份"><svg class="flip" aria-hidden="true"><use href="#arrow"/></svg></button>
     </section>
+    <nav id="tripNav" aria-label="旅行資料夾" hidden>
+      <div id="tripFilter">
+        <label><select id="tripYear" aria-label="篩選旅行年份"></select><svg aria-hidden="true"><use href="#down"/></svg></label>
+        <span id="tripTotals"></span>
+      </div>
+      <div id="tripPath" hidden>
+        <button id="tripBack" aria-label="返回旅行資料夾"><svg aria-hidden="true"><use href="#arrow"/></svg>資料夾</button>
+        <strong id="tripTitle"></strong>
+      </div>
+    </nav>
   </header>
   <main>
     <section id="entry">
@@ -65,7 +76,15 @@
       <button id="retry" class="subtle" hidden>重新載入</button>
     </div>
     <section id="library" class="wrap" aria-label="公開相簿的照片" hidden>
-      <p id="coverTip" hidden>點開照片，按「設為封面」更換資料夾封面。</p>
+      <div id="tripFolders" hidden></div>
+      <div id="coverTip" hidden>
+        <button id="currentCover" type="button" aria-haspopup="dialog">
+          <span id="coverThumb" class="folderCover"></span>
+          <span><strong id="coverLabel"></strong><small>點開下方照片，按「設為封面」更換。</small></span>
+          <svg class="flip" aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <p id="videoCover" hidden>這個資料夾只有影片，會自動使用影片縮圖作為封面。</p>
+      </div>
       <div id="grid"></div>
     </section>
   </main>

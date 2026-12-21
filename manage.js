@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, saveCover, logout, hasSession, renew} from './manage-api.js?v=12';
+import {login, loadItems, removeItems, saveCover, logout, hasSession, renew} from './manage-api.js?v=13';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -18,6 +18,7 @@ const requested = new URLSearchParams(location.search).get('type');
 let type = Object.hasOwn(types, requested) ? requested : 'photos';
 let media = types[type];
 let all = [], keys = [], current = '', position = 0;
+let visibleItems = [], trips = new Map(), activeTrip = '', tripYear = '', folderY = 0;
 let previewItems = [];
 let selectedCovers = new Set(), savingCover = null;
 const tripCovers = new Map();
@@ -87,11 +88,13 @@ function signInBusy(busy) {
 function clearGrid() {
   clearTimeout(saveTimer);
   near?.disconnect();
-  all = []; keys = []; current = '';
+  all = []; visibleItems = []; keys = []; current = '';
+  trips.clear(); activeTrip = tripYear = ''; folderY = 0;
   months.clear(); selected.clear();
   tripCovers.clear(); selectedCovers.clear();
-  for (const id of ['grid','selection','year','month']) $(id).replaceChildren();
-  for (const id of ['status','calendar','library','actions','toast','total']) $(id).hidden = true;
+  for (const id of ['grid','selection','year','month','tripFolders','tripTitle','tripYear','tripTotals','coverThumb','coverLabel']) $(id).replaceChildren();
+  for (const id of ['status','calendar','library','actions','toast','total','tripNav','coverTip','tripFolders']) $(id).hidden = true;
+  $('library').classList.remove('inTrip');
 }
 
 function lock(message = '') {
@@ -192,7 +195,11 @@ $('logout').onclick = async () => {
 // Keep separate review drafts. Only the active collection can enter a removal request.
 for (const name of Object.keys(types)) {
   $(name).onclick = () => {
-    if (name === type || !authenticated || loading || removing || viewer.open || confirm.open) return;
+    if (!authenticated || loading || removing || viewer.open || confirm.open) return;
+    if (name === type) {
+      if (activeTrip) $('tripBack').click();
+      return;
+    }
     saveProgress();
     clearGrid();
     type = name;
@@ -209,7 +216,7 @@ function status(message, retry = false) {
   $('status').hidden = false;
   $('statusText').textContent = message;
   $('retry').hidden = !retry;
-  $('calendar').hidden = $('library').hidden = $('actions').hidden = true;
+  $('calendar').hidden = $('tripNav').hidden = $('library').hidden = $('actions').hidden = true;
 }
 
 async function refresh() {
@@ -234,11 +241,15 @@ async function refresh() {
       const video = type === 'videos' || (type === 'travel' && detail === 'video');
       const seconds = type === 'videos' ? detail : 0;
       const trip = type === 'travel' ? tripTitle : '';
-      unique.set(id, {id, date, period:date.slice(0, 7), video, seconds, trip});
+      unique.set(id, {id, date, period:date.slice(0, 7), video, seconds, trip, kind:video ? 'video' : 'photo'});
     }
     all = [...unique.values()];
     selectedCovers = covers;
-    $('coverTip').hidden = type !== 'travel';
+    if (type === 'travel') {
+      activeTrip = media.pending?.trip || '';
+      tripYear = media.pending?.year || '';
+      folderY = Number.isFinite(media.pending?.folderY) ? media.pending.folderY : 0;
+    }
     updateTripCovers();
     if (type !== 'travel') all.sort((a, b) => b.date.localeCompare(a.date));
     const ids = media.pending?.selected;
@@ -275,20 +286,55 @@ function markCover(zoom, active) {
 // Group across month boundaries, including photos whose thumbnails are not mounted.
 function updateTripCovers() {
   if (type !== 'travel') return;
-  const groups = new Map();
-  for (const photo of all) {
-    if (photo.video) continue;
-    if (!groups.has(photo.trip)) groups.set(photo.trip, []);
-    groups.get(photo.trip).push(photo);
-  }
+  trips = window.albumService.groupTrips(all);
   for (const old of tripCovers.values()) markCover(old.tile?.querySelector('.zoom'), false);
   tripCovers.clear();
-  for (const [trip, stills] of groups) {
+  for (const [trip, {stills}] of trips) {
+    if (!stills.length) continue;
     const cover = window.albumService.tripCover(stills, selectedCovers);
     tripCovers.set(trip, cover);
     markCover(cover.tile?.querySelector('.zoom'), true);
   }
 }
+
+function showCover() {
+  const cover = tripCovers.get(activeTrip);
+  $('coverThumb').replaceChildren();
+  $('currentCover').hidden = !cover;
+  $('videoCover').hidden = !!cover;
+  if (!cover) return;
+  $('coverLabel').textContent = selectedCovers.has(cover.id) ? '目前封面 · 自訂' : '目前封面 · 預設';
+  const thumb = window.albumService.coverImage(cover);
+  thumb.onerror = () => thumb.replaceWith(text('span', '無法載入'));
+  thumb.src = window.albumService.travelUrl('poster', cover.id);
+  $('coverThumb').append(thumb);
+}
+$('currentCover').onclick = () => preview(visibleItems.indexOf(tripCovers.get(activeTrip)), visibleItems);
+
+function openTrip(title) {
+  folderY = window.scrollY;
+  activeTrip = title;
+  render();
+  $('tripBack').focus({preventScroll:true});
+}
+function showFolders(focus) {
+  const {count, focused} = window.albumService.showTripFolders({
+    trips, selectedCovers, year:tripYear, picker:$('tripYear'), folders:$('tripFolders'), open:openTrip, focus
+  });
+  tripYear = $('tripYear').value;
+  $('tripTotals').textContent = count;
+  return focused;
+}
+$('tripYear').onchange = () => {
+  tripYear = $('tripYear').value;
+  folderY = 0;
+  render();
+};
+$('tripBack').onclick = () => {
+  const focus = activeTrip;
+  activeTrip = '';
+  render(null, focus);
+};
 
 // Keep the layout of the entire timeline, but mount image controls only near the viewport.
 function populate(group) {
@@ -314,7 +360,7 @@ function populate(group) {
       }
     }
     if (tripCovers.get(photo.trip) === photo) markCover(zoom, true);
-    zoom.onclick = () => preview(all.indexOf(photo), all);
+    zoom.onclick = () => preview(visibleItems.indexOf(photo), visibleItems);
     photo.tile.replaceChildren(card);
   });
 }
@@ -333,18 +379,33 @@ const near = 'IntersectionObserver' in window ? new IntersectionObserver(entries
 function monthLabel(key) {
   return key.slice(0, 4) + ' 年 ' + Number(key.slice(5)) + ' 月';
 }
-function render(anchor) {
+function render(anchor, focus) {
+  const travel = type === 'travel';
+  const trip = trips.get(activeTrip);
+  if (!trip) activeTrip = '';
+  visibleItems = travel ? trip?.items || [] : all;
+  $('tripNav').hidden = !travel;
+  $('calendar').hidden = travel;
+  $('tripFilter').hidden = !!trip;
+  $('tripFolders').hidden = !travel || !!trip;
+  $('tripPath').hidden = $('coverTip').hidden = !trip;
+  $('library').classList.toggle('inTrip', !!trip);
+  $('tripTitle').textContent = activeTrip;
+  if (trip) $('tripFolders').replaceChildren();
+  if (trip) showCover();
+  else $('coverThumb').replaceChildren();
   // Keep the existing tiles (and decoded images) for all unaffected months.
   const previous = new Map(months);
   months.clear();
   const groups = new Map();
-  for (const photo of all) {
+  for (const photo of visibleItems) {
     if (!groups.has(photo.period)) groups.set(photo.period, []);
     groups.get(photo.period).push(photo);
   }
   for (const [key, group] of previous) {
     if (groups.has(key)) continue;
     near?.unobserve(group.node);
+    for (const photo of group.items) delete photo.tile;
     group.node.remove();
   }
   for (const [key, items] of groups) {
@@ -369,8 +430,7 @@ function render(anchor) {
     group.items = items;
     group.count.textContent = items.length + ' ' + media.unit;
     const tiles = [];
-    for (const [i, photo] of items.entries()) {
-      if (photo.trip && photo.trip !== items[i-1]?.trip) tiles.push(text('h3', photo.trip));
+    for (const photo of items) {
       photo.tile ??= document.createElement('article');
       tiles.push(photo.tile);
     }
@@ -380,19 +440,28 @@ function render(anchor) {
   keys = [...months.keys()];
   current = '';
   $('total').textContent = all.length.toLocaleString('zh-TW') + ' ' + media.unit;
-  $('total').hidden = !all.length;
-  if (!keys.length) {
+  $('total').hidden = travel || !all.length;
+  if (!all.length) {
     media.pending = null;
     try { sessionStorage.removeItem(media.key); } catch {}
     status('公開相簿中沒有' + media.name + '。', true);
     return;
   }
-  const years = [...new Set(keys.map(key => key.slice(0, 4)))];
-  $('year').replaceChildren(...years.map(y => new Option(y + ' 年', y)));
   $('status').hidden = true;
-  $('calendar').hidden = $('library').hidden = false;
+  $('library').hidden = false;
   updateSelection();
-  const target = anchor && (all.find(p => p.id === anchor.id) || all.find(p => p.date <= anchor.date) || all.at(-1));
+  if (travel && !trip) {
+    const focused = showFolders(focus);
+    window.scrollTo(0, folderY);
+    focused?.focus({preventScroll:true});
+    saveProgress();
+    return;
+  }
+  if (!travel) {
+    const years = [...new Set(keys.map(key => key.slice(0, 4)))];
+    $('year').replaceChildren(...years.map(y => new Option(y + ' 年', y)));
+  }
+  const target = anchor && (visibleItems.find(p => p.id === anchor.id) || visibleItems.find(p => p.date <= anchor.date) || visibleItems.at(-1));
   if (target) {
     const offset = Number.isFinite(anchor.offset) ? Math.max(-100, Math.min(100, anchor.offset)) : 0;
     window.scrollBy(0, target.tile.getBoundingClientRect().top - header.offsetHeight - offset);
@@ -404,27 +473,31 @@ function render(anchor) {
 // Prefer a fully visible row. A sliver of the preceding month may disappear during reflow.
 function captureAnchor(omit) {
   const top = header.offsetHeight;
-  let lo = 0, hi = all.length;
+  let lo = 0, hi = visibleItems.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (all[mid].tile.getBoundingClientRect().top < top - 2) lo = mid + 1;
+    if (visibleItems[mid].tile.getBoundingClientRect().top < top - 2) lo = mid + 1;
     else hi = mid;
   }
-  let item = all[lo] || all.at(-1);
+  let item = visibleItems[lo] || visibleItems.at(-1);
   if (omit && item && omit.has(item.id)) {
-    item = all.slice(lo).find(p => !omit.has(p.id)) || all.slice(0, lo).reverse().find(p => !omit.has(p.id));
+    item = visibleItems.slice(lo).find(p => !omit.has(p.id)) || visibleItems.slice(0, lo).reverse().find(p => !omit.has(p.id));
   }
   if (!item) return null;
   return {id:item.id, date:item.date, offset:item.tile.getBoundingClientRect().top - top};
 }
 function saveProgress() {
   if (!authenticated || $('library').hidden) return;
-  media.pending = {anchor:captureAnchor(), selected:[...selected.keys()]};
+  media.pending = {anchor:window.scrollY > 0 ? captureAnchor() : null, selected:[...selected.keys()]};
+  if (type === 'travel') {
+    if (!activeTrip) folderY = window.scrollY;
+    Object.assign(media.pending, {trip:activeTrip, year:tripYear, folderY});
+  }
   try { sessionStorage.setItem(media.key, JSON.stringify(media.pending)); } catch {}
 }
 function trackMonth() {
   frame = 0;
-  if (!authenticated || !keys.length) return;
+  if (!authenticated || type === 'travel' || !keys.length) return;
   const top = header.offsetHeight + 48;
   const atEnd = window.scrollY > 0 && window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
   let key = atEnd ? keys.at(-1) : keys[0];
@@ -492,12 +565,12 @@ function toggle(photo) {
     else toast(warning);
     return;
   } else selected.set(photo.id, photo);
-  photo.tile.querySelector('.pick')?.setAttribute('aria-pressed', String(selected.has(photo.id)));
+  photo.tile?.querySelector('.pick')?.setAttribute('aria-pressed', String(selected.has(photo.id)));
   updateSelection();
   saveProgress();
 }
 $('clear').onclick = () => {
-  for (const photo of selected.values()) photo.tile.querySelector('.pick')?.setAttribute('aria-pressed', 'false');
+  for (const photo of selected.values()) photo.tile?.querySelector('.pick')?.setAttribute('aria-pressed', 'false');
   selected.clear();
   updateSelection();
   saveProgress();
@@ -539,6 +612,8 @@ $('coverAction').onclick = async () => {
     selectedCovers.delete(old.id);
     if (!reset) selectedCovers.add(photo.id);
     updateTripCovers();
+    if (activeTrip === photo.trip) showCover();
+    else if (!activeTrip) showFolders();
     message = reset ? '已恢復預設封面。' : '已設為旅行資料夾封面。';
   } catch (error) {
     if (!authenticated || !all.includes(photo)) return;
@@ -585,7 +660,7 @@ viewer.onclose = () => {
     if (!selected.size) confirm.close();
     else renderReview();
   } else if (photo) {
-    photo.tile.scrollIntoView({block:'nearest'});
+    photo.tile?.scrollIntoView({block:'nearest'});
     saveProgress();
   }
 };
@@ -615,7 +690,9 @@ function renderReview() {
   const list = $('selection');
   const offset = list.scrollTop;
   list.replaceChildren();
-  for (const [index, photo] of [...selected.values()].entries()) {
+  const items = [...selected.values()];
+  for (const [index, photo] of items.entries()) {
+    if (photo.trip && photo.trip !== items[index-1]?.trip) list.append(text('h3', photo.trip));
     const tile = document.createElement('article');
     const previewButton = document.createElement('button');
     previewButton.type = 'button';

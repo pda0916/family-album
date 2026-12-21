@@ -106,6 +106,121 @@
     return stills.find(item => selected.has(item.id)) ||
       stills.find(item => tripCovers.has(item.id)) || stills[0];
   }
+  // The public album and manager use the same folders, even for trips spanning multiple months.
+  function groupTrips(items) {
+    const trips = new Map();
+    for (const item of items) {
+      const {trip:title, date} = item;
+      if (!trips.has(title)) {
+        trips.set(title, {title, items:[], stills:[], start:date, end:date, index:trips.size});
+      }
+      const trip = trips.get(title);
+      trip.items.push(item);
+      if (item.kind === 'photo') trip.stills.push(item);
+      if (date < trip.start) trip.start = date;
+      if (date > trip.end) trip.end = date;
+    }
+    for (const trip of trips.values()) trip.year = trip.end.slice(0,4);
+    return trips;
+  }
+  function coverImage(item) {
+    const img = new Image();
+    img.alt = '';
+    img.decoding = 'async';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    if (item.id === 'd5efcb4451f2287b') img.classList.add('highFocus');
+    return img;
+  }
+  function tripFolder(trip,selectedCovers,openTrip,observePoster){
+    const paths={
+      picture:'<rect x="3" y="3.5" width="18" height="17" rx="3"/><path d="m3 16 4-4q1-1 2 0l3 3 3-4q1-1.4 2 0l4 5"/><circle cx="9" cy="8.5" r="1.3"/>',
+      film:'<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke-linejoin="round" stroke-width="1.2"/>',
+    };
+    const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+paths[name]+'</svg>';
+    function element(tag,cls,value){
+      const el=document.createElement(tag);
+      if(cls)el.className=cls;
+      if(value)el.textContent=value;
+      return el;
+    }
+    const {title,start,items,stills,index}=trip;
+    const folder=element('button','tripFolder');
+    folder.type='button';
+    folder.onclick=()=>openTrip(title,folder);
+    folder.classList.add('shade'+index%6);
+    const shell=element('span','folderShell');
+    const date=start.slice(5,7)+' 月 '+start.slice(8)+' 日';
+    const cover=element('span','folderCover');
+    shell.append(element('span','folderDate',date),cover);
+    const pool=stills.length?stills:items;
+    const chosen=tripCover(stills,selectedCovers)||pool[0];
+    const fallback=pool.find(item=>item!==chosen);
+    const img=coverImage(chosen);
+    const url=travelUrl('poster',chosen.id);
+    let triedFallback=false;
+    img.onerror=()=>{
+      if(!img.isConnected)return;
+      if(!triedFallback){
+        triedFallback=true;
+        img.classList.remove('highFocus');
+        img.src=fallback?travelUrl('poster',fallback.id):url+'?retry=1';
+      }else cover.innerHTML=icon('picture');
+    };
+    cover.append(img);
+    observePoster(img,url);
+    const counts=element('span','folderCounts');
+    for(const [name,n,unit] of [['picture',stills.length,'張'],['film',items.length-stills.length,'部']]){
+      if(!n)continue;
+      const count=element('span');
+      count.innerHTML=icon(name);
+      count.append(n.toLocaleString('zh-TW')+' '+unit);
+      counts.append(count);
+    }
+    folder.setAttribute('aria-label','開啟'+title+'，'+start.slice(0,4)+' 年 '+date+'，'+tripCount(items));
+    folder.append(shell,element('span','folderName',title),counts);
+    return folder;
+  }
+  function tripCount(items){
+    const photos=items.filter(i=>i.kind==='photo').length,videos=items.length-photos;
+    return [photos&&photos.toLocaleString('zh-TW')+' 張照片',videos&&videos.toLocaleString('zh-TW')+' 部影片'].filter(Boolean).join(' · ');
+  }
+  function showTripFolders({trips, selectedCovers, year, picker, folders, open, focus,
+                            observePoster = (img, url) => img.src = url}) {
+    const years = new Map();
+    for (const trip of trips.values()) {
+      if (!years.has(trip.year)) years.set(trip.year, []);
+      years.get(trip.year).push(trip);
+    }
+    if (!years.has(year)) year = '';
+    const items = [];
+    let focused, total = 0;
+    folders.replaceChildren();
+    picker.replaceChildren(new Option('全部年份',''));
+    for (const y of [...years.keys()].sort().reverse()) {
+      picker.add(new Option(y + ' 年', y));
+      if (year && year !== y) continue;
+      const group = years.get(y);
+      const heading = document.createElement('h2');
+      heading.className = 'folderYear';
+      heading.textContent = y + ' 年';
+      const count = document.createElement('span');
+      count.textContent = group.length + ' 趟';
+      heading.append(count);
+      const grid = document.createElement('div');
+      grid.className = 'folderGrid';
+      for (const trip of group) {
+        const folder = tripFolder(trip, selectedCovers, open, observePoster);
+        if (trip.title === focus) focused = folder;
+        grid.append(folder);
+        items.push(...trip.items);
+        total++;
+      }
+      folders.append(heading, grid);
+    }
+    picker.value = year;
+    return {focused, count:tripCount(items), total};
+  }
   async function loadTravel() {
     const {rows,covers} = await request('travel');
     if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 4 &&
@@ -246,5 +361,8 @@
     video.src = original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
     play();
   }
-  window.albumService = {request,load,changes,tripCover,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,durationLabel,player,stopPlayer};
+  window.albumService = {
+    request,load,changes,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,
+    tripCover,coverImage,groupTrips,showTripFolders,tripCount,durationLabel,player,stopPlayer
+  };
 })();

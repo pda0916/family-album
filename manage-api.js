@@ -1,4 +1,4 @@
-import './album-service.js?v=11';
+import './album-service.js?v=12';
 const {request,load,remember,digest} = window.albumService;
 // A tab can survive reload or back navigation. Never keep the PIN or use localStorage for login.
 const key = 'family:admin:' + location.pathname;

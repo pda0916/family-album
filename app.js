@@ -2,7 +2,6 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const paths = {
-  picture:'<rect x="3" y="3.5" width="18" height="17" rx="3"/><path d="m3 16 4-4q1-1 2 0l3 3 3-4q1-1.4 2 0l4 5"/><circle cx="9" cy="8.5" r="1.3"/>',
   suitcase:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M9 6V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v2M8 6v14m8-14v14M7 20v1.5M17 20v1.5"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.5m3.5 0h.5m3.5 0h.5M8 17.5h.5m3.5 0h.5"/>',
   lock:'<rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
@@ -636,48 +635,6 @@ function observePoster(img,url){
     posterObserver.observe(img);
   }else img.src=url;
 }
-function tripFolder(trip){
-  const {title,start,items,stills,index}=trip;
-  const folder=button('tripFolder','',title,()=>openTrip(title,folder));
-  folder.classList.add('shade'+index%6);
-  const shell=element('span','folderShell');
-  const date=start.slice(5,7)+' 月 '+start.slice(8)+' 日';
-  const cover=element('span','folderCover');
-  shell.append(element('span','folderDate',date),cover);
-  const pool=stills.length?stills:items;
-  const chosen=window.albumService.tripCover(stills,selectedCovers)||pool[0];
-  const fallback=pool.find(item=>item!==chosen);
-  const img=new Image();
-  img.alt='';img.decoding='async';img.loading='lazy';img.referrerPolicy='no-referrer';
-  if(chosen.id==='d5efcb4451f2287b')img.style.objectPosition='center 10%';
-  const url=window.albumService.travelUrl('poster',chosen.id);
-  let triedFallback=false;
-  img.onerror=()=>{
-    if(!img.isConnected)return;
-    if(!triedFallback){
-      triedFallback=true;
-      img.style.objectPosition='';
-      img.src=fallback?window.albumService.travelUrl('poster',fallback.id):url+'?retry=1';
-    }else cover.innerHTML=icon('picture');
-  };
-  cover.append(img);
-  observePoster(img,url);
-  const counts=element('span','folderCounts');
-  for(const [name,n,unit] of [['picture',stills.length,'張'],['film',items.length-stills.length,'部']]){
-    if(!n)continue;
-    const count=element('span');
-    count.innerHTML=icon(name);
-    count.append(fmt(n)+' '+unit);
-    counts.append(count);
-  }
-  folder.setAttribute('aria-label','開啟'+title+'，'+dateText(start)+'，'+tripCount(items));
-  folder.append(shell,element('span','folderName',title),counts);
-  return folder;
-}
-function tripCount(items){
-  const photos=items.filter(i=>i.kind==='photo').length,videos=items.length-photos;
-  return [photos&&fmt(photos)+' 張照片',videos&&fmt(videos)+' 部影片'].filter(Boolean).join(' · ');
-}
 function travelTile(item,stills,index){
   const video=item.kind==='video';
   const label=item.trip+'，'+dateText(item.date)+(video?'，播放影片':'，查看照片');
@@ -734,16 +691,10 @@ function renderTrips(restore=false){
     return;
   }
   const state=history.state?.travel||{};
-  const trips=[];
-  for(const [title,items] of groupBy(travelItems,'trip')){
-    const dates=items.map(item=>item.date).sort();
-    const start=dates[0],end=dates.at(-1);
-    const stills=items.filter(item=>item.kind==='photo');
-    trips.push({title,items,stills,start,end,year:end.slice(0,4),index:trips.length});
-  }
-  const years=groupBy(trips,'year');
-  const year=years.has(state.year)?state.year:'';
-  const current=trips.find(t=>t.title===state.trip);
+  const {groupTrips,showTripFolders,tripCount}=window.albumService;
+  const trips=groupTrips(travelItems);
+  const year=[...trips.values()].some(t=>t.year===state.year)?state.year:'';
+  const current=trips.get(state.trip);
   if(state.trip&&!current){
     // The last item in the open folder was removed.
     history.replaceState({travel:{year}},'');
@@ -793,28 +744,12 @@ function renderTrips(restore=false){
     }
     return;
   }
-  const list=year?years.get(year):trips;
-  const count=tripCount(year?list.flatMap(t=>t.items):travelItems);
-  $('#travelCount').textContent=count;
-  $('#summary').textContent='旅行，'+list.length+' 趟，'+count;
-  tripPicker.replaceChildren(new Option('全部年份',''));
   const folders=element('div','tripFolders');
-  let focus;
-  for(const y of [...years.keys()].sort().reverse()){
-    tripPicker.add(new Option(y+' 年',y));
-    if(year&&year!==y)continue;
-    const group=years.get(y);
-    const heading=element('h3','folderYear',y+' 年');
-    heading.append(element('span','',group.length+' 趟'));
-    const grid=element('div','folderGrid');
-    for(const trip of group){
-      const folder=tripFolder(trip);
-      if(trip.title===state.focus)focus=folder;
-      grid.append(folder);
-    }
-    folders.append(heading,grid);
-  }
-  tripPicker.value=year;
+  const {count,total,focused:focus}=showTripFolders({
+    trips,selectedCovers,year,picker:tripPicker,folders,open:openTrip,focus:state.focus,observePoster
+  });
+  $('#travelCount').textContent=count;
+  $('#summary').textContent='旅行，'+total+' 趟，'+count;
   wall.replaceChildren(folders);
   if(restore){
     if(focus){
