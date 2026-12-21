@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from datetime import date
+from http.client import HTTPException
 import io
 import json
 import os
@@ -14,10 +15,13 @@ import zipfile
 
 from PIL import Image, ImageOps
 
+from apply_removals import fetch_removals
 from selection import filter_index, visible
 
 ROOT = Path(__file__).resolve().parents[1]
-SHARE_PHOTO = "b25f98205ce0114a"  # Public album alias, never a pCloud file ID.
+# Explicitly chosen for the link card only. This frame was filtered from the
+# timeline before admin removals existed. Keep that timeline exclusion intact.
+SHARE_ONLY = "c4df456e3be50d82b60c8a5f9d73700cb273ff814b6d9bc044f39655ceae062f"
 
 
 def download(line, preview=False, full=False):
@@ -116,13 +120,19 @@ def thumbnail(source):
         tile.save(source.parent.parent / "thumbs" / source.name, "WEBP", quality=75, method=3)
 
 
-def share_preview(folder, expected):
-    """Rebuild the chat preview from the published set, falling back to the family illustration."""
-    name = f"photos/{SHARE_PHOTO}.webp"
-    source = folder / name if name in expected and visible(SHARE_PHOTO) else ROOT / "cover.png"
+def share_preview(folder, frame):
+    """Never expose a separate gallery file for the approved link preview."""
+    # The general exclusion file combines curation and removals. Check the
+    # administrator's list independently and default to the illustration on failure.
+    source = ROOT / "cover.png"
+    if frame is not None:
+        try:
+            if SHARE_ONLY not in fetch_removals():
+                source = io.BytesIO(frame)
+        except (OSError, ValueError, RuntimeError, HTTPException):
+            print("Unable to verify share preview. Using the family illustration.")
     with Image.open(source, formats=["WEBP", "PNG"]) as photo:
-        tile = ImageOps.fit(photo.convert("RGB"), (840, 840), method=Image.Resampling.LANCZOS,
-                            centering=(0.5, 0.65))
+        tile = ImageOps.fit(photo.convert("RGB"), (840, 840), method=Image.Resampling.LANCZOS)
         tile.info.clear()
         tile.save(folder / "share.jpg", "JPEG", quality=88, optimize=True)
 
@@ -151,6 +161,7 @@ def main():
     specs = (ROOT / "media.tsv").read_text(encoding="utf8").strip().splitlines()
     files = set()
     extra = []
+    share_frame = None
     with ThreadPoolExecutor(4) as pool:
         for raw in pool.map(download, specs):
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
@@ -161,8 +172,14 @@ def main():
                         continue
                     if not re.fullmatch(r"photos/(album\.json|[0-9a-f]{16}\.webp)", name):
                         raise ValueError("Unexpected file in web package")
-                    if name.endswith(".webp") and not visible(Path(name).stem):
-                        continue
+                    if name.endswith(".webp"):
+                        alias = Path(name).stem
+                        if hashlib.sha256(alias.encode("ascii")).hexdigest() == SHARE_ONLY:
+                            if share_frame is not None or entry.file_size > 8000000:
+                                raise ValueError("Duplicate or oversized share photo")
+                            share_frame = z.read(entry)
+                        if not visible(alias):
+                            continue
                     if name in files or entry.file_size > 8000000:
                         raise ValueError("Duplicate or oversized file")
                     data = z.read(entry)
@@ -184,8 +201,8 @@ def main():
             or any("photos/" + r[0] + ".webp" not in expected for r in index["features"])
             or len(expected) != len(index["rows"]) or any(r[2] for r in index["rows"])):
         raise ValueError("Photo selection and package contents do not match")
+    share_preview(folder, share_frame)
     # Derive thumbnails only from the verified, post-exclusion set. Never reuse old tiles.
-    share_preview(folder, expected)
     (folder / "thumbs").mkdir()
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(thumbnail, (folder / name for name in expected)))
