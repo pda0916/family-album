@@ -15,5 +15,21 @@ def public_id(file_id):
     return sha256(("family-photo-v1-" + file_id).encode("ascii")).hexdigest()[:16]
 
 
+# Image-specific corrections take priority over approximate person counts.
+REVIEWED_COUNTS = {
+    "4aa2b48483dd6edb4cd8776c0f92ab5a5e0b028fae5d11238786eff52356a825": 0,
+}
+
+
+def group_flag(name, predicted):
+    return REVIEWED_COUNTS.get(sha256(name.encode("ascii")).hexdigest(), predicted)
+
+
 def filter_index(data):
-    return {field: [r for r in data[field] if visible(r[0])] for field in ("rows", "features")}
+    rows = []
+    for old in data["rows"]:
+        if visible(old[0]):
+            row = list(old)
+            row[3] = group_flag(row[0], row[3])
+            rows.append(row)
+    return {"rows": rows, "features": [f for f in data["features"] if visible(f[0])]}

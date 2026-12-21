@@ -16,7 +16,7 @@ import sys
 import requests
 from PIL import Image
 from sync import input_url, safe_cache, stamp, save
-from selection import public_id, visible
+from selection import group_flag, public_id, visible
 
 
 
@@ -188,6 +188,7 @@ def main():
             report[chosen] += 1
         else:
             multi,x,y,rank = chosen
+            multi = group_flag(public_id(id_), multi)
             rows.append([id_,date,time,multi,x,y,255 if id_ in picks else rank])
             report["selected"] += 1
     rows.sort(key=lambda r:(r[1],r[2],r[0]),reverse=True)
