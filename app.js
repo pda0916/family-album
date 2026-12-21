@@ -24,10 +24,11 @@ $$('[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon));
 const base = location.origin + location.pathname;
 const modal = $('#modal'), viewer = $('#viewer');
 const storageName='family-wall:'+new URL('./',base).pathname;
-let photos=[],features=[],favorites=new Set();
+let photos=[],periods=[],features=[],favorites=new Set();
 let tab='wall', byDay=true, heroIndex=0, groups=[], rendered=0, filtered=[];
 let toastTimer, viewing=[], current=0, interval, changed=false;
 const fmt=n=>n.toLocaleString('zh-TW');
+const monthText=key=>key.slice(0,4)+' 年 '+Number(key.slice(5,7))+' 月';
 const dateText=d=>d.slice(0,4)+' 年 '+Number(d.slice(5,7))+' 月 '+Number(d.slice(8))+' 日';
 const src=p=>'./photos/'+p.id+'.webp';
 const position=p=>p.x+'% '+Math.max(0,Math.min(100,Math.round(p.y*1.35-14)))+'%';
@@ -93,8 +94,8 @@ async function loadAlbum(){
     const data=await response.json();
     photos=data.rows.map(([id,date,,multi,x,y,rank])=>{
       if(!/^[0-9a-f]{16}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error();
-      return {id,date,multi,x,y,rank,year:date.slice(0,4)};
-    });
+      return {id,date,multi,x,y,rank,year:date.slice(0,4),period:date.slice(0,7)};
+    }).sort((a,b)=>b.date.localeCompare(a.date));
     if(!photos.length){status.textContent='相簿中還沒有照片。';return;}
     features=(data.features||[]).map(([id,title,y,x])=>({p:photos.find(p=>p.id===id),title,y,x})).filter(f=>f.p);
     if(!features.length) features=photos.slice(0,5).map(p=>({p,title:'家的時光',x:p.x,y:p.y}));
@@ -107,6 +108,8 @@ async function loadAlbum(){
   status.hidden=true;
   $('#album').hidden=$('nav').hidden=$('#tools').hidden=false;
   $('#year').replaceChildren(new Option('所有年份',''),...[...new Set(photos.map(p=>p.year))].map(y=>new Option(y+' 年',y)));
+  periods=[...new Set(photos.map(p=>p.period))];
+  setPeriod();
   showHero(0);render();
 }
 $('.brand').onclick=e=>{if(photos.length){e.preventDefault();navigate('wall');}};
@@ -152,8 +155,15 @@ function swipe(element,fn){
 swipe($('#banner'),d=>showHero(heroIndex+d));
 
 
-function navigate(target,year='',keepPeople=false) {
-  tab=target;$('#year').value=year;
+function setPeriod(year='',period=''){
+  $('#year').value=year;
+  const keys=periods.filter(key=>key.startsWith(year));
+  const options=keys.map(key=>new Option(year?Number(key.slice(5))+' 月':monthText(key),key));
+  $('#month').replaceChildren(new Option('所有月份',''),...options);
+  $('#month').value=period;
+}
+function navigate(target,period='',keepPeople=false) {
+  tab=target;setPeriod(period.slice(0,4),period);
   if(!keepPeople)$('#people').value='';
   byDay=tab!=='saved';render();
   window.scrollTo(0,0);
@@ -161,50 +171,85 @@ function navigate(target,year='',keepPeople=false) {
 $$('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.tab));
 $('#byDay').onclick=()=>{byDay=true;render();};
 $('#byPhoto').onclick=()=>{byDay=false;render();};
-$$('select').forEach(s=>s.onchange=render);
+$('#year').onchange=()=>{setPeriod($('#year').value);render();};
+$('#month').onchange=()=>{
+  const key=$('#month').value;
+  if(key&&!$('#year').value)setPeriod(key.slice(0,4),key);
+  render();
+};
+$('#people').onchange=render;
 function render(){
-  const year=$('#year').value,people=$('#people').value,years=tab==='years';
+  const year=$('#year').value,month=$('#month').value,people=$('#people').value,months=tab==='months';
   $$('nav button').forEach(b=>{
     if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
   });
-  $('#hero').hidden=tab!=='wall'||!!year||!!people;
-  $('#layout').hidden=$('#yearLabel').hidden=years;
+  $('#hero').hidden=tab!=='wall'||!!year||!!month||!!people;
+  $('#layout').hidden=months;
   $('#byDay').setAttribute('aria-pressed',String(byDay));
   $('#byPhoto').setAttribute('aria-pressed',String(!byDay));
   $$('select').forEach(s=>s.parentNode.querySelector('span').textContent=s.selectedOptions[0].text);
-  $('#heading').textContent=years?'年度相簿':tab==='saved'?'我的收藏':year?year+' 年的回憶':'家庭照片';
+  $('#heading').textContent=months?'月份相簿':tab==='saved'?'我的收藏':'家庭照片';
   $('#note').textContent=tab==='saved'?'收藏只保存在目前的瀏覽器。':'';
-  filtered=photos.filter(p=>(!year||p.year===year)&&(!people||String(p.multi)===people)&&(tab!=='saved'||favorites.has(p.id)));
-  const map=new Map();
+  const eligible=photos.filter(p=>(!people||String(p.multi)===people)&&(tab!=='saved'||favorites.has(p.id)));
+  const available=month?[...new Set(eligible.map(p=>p.period))]:[];
+  filtered=eligible.filter(p=>(!year||p.year===year)&&(!month||p.period===month));
+  const map=new Map(),sections=new Map();
   filtered.forEach(p=>{
-    const key=years?p.year:byDay?p.date:p.id;
-    if(!map.has(key))map.set(key,{cover:p,items:[]});
+    const key=months?p.period:byDay?p.date:p.id;
+    const sectionKey=months?p.year:p.period;
+    if(!sections.has(sectionKey))sections.set(sectionKey,{key:sectionKey,count:0,available});
+    const section=sections.get(sectionKey);
+    section.count++;
+    if(!map.has(key))map.set(key,{cover:p,items:[],section});
     const g=map.get(key);
-    if(p.rank>g.cover.rank||(years&&p.rank===g.cover.rank&&p.multi>g.cover.multi))g.cover=p;
+    if(p.rank>g.cover.rank||(months&&p.rank===g.cover.rank&&p.multi>g.cover.multi))g.cover=p;
     g.items.push(p);
   });
   groups=[...map.values()];
-  $('#count').textContent=(years?groups.length+' 年':byDay?fmt(groups.length)+' 天':'')+((years||byDay)?' · ':'')+fmt(filtered.length)+' 張';
+  $('#count').textContent=(months?groups.length+' 個月':byDay?fmt(groups.length)+' 天':'')+((months||byDay)?' · ':'')+fmt(filtered.length)+' 張';
   const grid=$('#grid');
-  grid.replaceChildren();grid.className=years?'years':byDay?'':'compact';
+  grid.replaceChildren();grid.className=months?'months':byDay?'':'compact';
   $('#empty').hidden=!!groups.length;
   if(!groups.length){
-    const saved=tab==='saved'&&!year&&!people;
-    $('#empty').innerHTML=icon(saved?'heart':'photos')+'<h3>'+(saved?'還沒有收藏照片':'找不到符合條件的照片')+'</h3><p>'+(saved?'按下照片右上角的愛心，就能在這裡找到它。':'換個年份或試試其他人物篩選。')+'</p><button class="outline">'+(saved?'瀏覽家庭照片':'清除篩選')+'</button>';
+    const saved=tab==='saved'&&!year&&!month&&!people;
+    $('#empty').innerHTML=icon(saved?'heart':'photos')+'<h3>'+(saved?'還沒有收藏照片':'找不到符合條件的照片')+'</h3><p>'+(saved?'按下照片右上角的愛心，就能在這裡找到它。':'換個月份或試試其他人物篩選。')+'</p><button class="outline">'+(saved?'瀏覽家庭照片':'清除篩選')+'</button>';
     $('#empty button').onclick=()=>navigate(saved?'wall':tab);
   }
   rendered=0;append();
 }
+function sectionTitle(section){
+  const heading=document.createElement('h3');
+  heading.className='period';
+  const count=document.createElement('span');
+  count.textContent=fmt(section.count)+' 張';
+  heading.append(tab==='months'?section.key+' 年':monthText(section.key),count);
+  if($('#month').value&&tab!=='months'){
+    const options=section.available;
+    const i=options.indexOf(section.key);
+    for(const [index,direction,label] of [[i+1,'left','上一個月'],[i-1,'right','下一個月']]){
+      const key=options[index];
+      const button=document.createElement('button');
+      button.disabled=!key;
+      button.innerHTML=icon(direction);
+      button.ariaLabel=label;
+      button.title=key?monthText(key):label;
+      button.onclick=()=>{setPeriod(key.slice(0,4),key);render();};
+      heading.append(button);
+    }
+  }
+  return heading;
+}
 function append(){
-  const years=tab==='years';
+  const months=tab==='months';
   const end=Math.min(rendered+(byDay?24:40),groups.length);
   const grid=$('#grid');
   for(;rendered<end;rendered++){
     const g=groups[rendered],p=g.cover,num=rendered;
+    if(!num||groups[num-1].section!==g.section)grid.append(sectionTitle(g.section));
     const card=document.createElement('article');card.className='card';
     const b=document.createElement('button');b.className='photo';
-    const date=years?p.year+' 年':p.date.replaceAll('-','.');
-    b.ariaLabel=years?'瀏覽 '+date:dateText(p.date)+'，'+(byDay?g.items.length+' 張照片':'第 '+(num+1)+' 張照片');
+    const date=months?monthText(p.period):Number(p.date.slice(5,7))+' 月 '+Number(p.date.slice(8))+' 日';
+    b.ariaLabel=months?'瀏覽 '+date:dateText(p.date)+'，'+(byDay?g.items.length+' 張照片':'第 '+(num+1)+' 張照片');
     const img=image(p);
     img.onerror=()=>{
       img.remove();
@@ -213,18 +258,18 @@ function append(){
     };
     const label=document.createElement('span');label.className='caption';
     const text=document.createElement('span');text.textContent=date;label.append(text);
-    if(byDay||years){
+    if(byDay||months){
       const q=document.createElement('span');q.className='qty';
-      q.innerHTML=icon('stack')+fmt(g.items.length)+(years?' 張':'');label.append(q);
+      q.innerHTML=icon('stack')+fmt(g.items.length)+(months?' 張':'');label.append(q);
     }
     b.append(img,label);
     b.onclick=()=>{
-      if(years)navigate('wall',p.year,true);
+      if(months)navigate('wall',p.period,true);
       else if(byDay)openViewer(g.items,g.items.indexOf(p));
       else openViewer(filtered,num);
     };
     card.append(b);
-    if(!years){
+    if(!months){
       const heart=document.createElement('button');
       heart.className='save';heart.innerHTML=icon('heart');
       heart.dataset.id=p.id;setHeart(heart,p);

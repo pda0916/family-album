@@ -63,13 +63,13 @@ input{outline:none!important;min-width:0;width:100%;padding:14px 0;background:no
 .arrows button:hover,#prev:hover,#next:hover{background:#131d217d}
 #collection{padding-top:34px}
 #hero[hidden]+#collection{padding-top:14px}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+.bar{display:flex;align-items:center;gap:12px;margin-bottom:18px}
 h2{font-size:26px;line-height:1.45;letter-spacing:.05em;font-weight:700}
 .title{gap:15px}
 #count{color:var(--gray);font-size:14px;letter-spacing:.03em;white-space:nowrap}
-.filters{gap:12px}
+.filters{gap:12px;margin-left:auto}
 .filter,.switch{font-size:14px;border:1px solid var(--line);border-radius:10px;background:#fffefa;position:relative;height:40px}
-.filter{gap:9px;padding:0 13px;cursor:pointer;font-weight:500}
+.filter{gap:9px;padding:0 13px;cursor:pointer;font-weight:500;white-space:nowrap;justify-content:center}
 .filter:hover{border-color:#b8c6b8}
 .filter svg:last-of-type{width:15px;margin-left:4px}
 .filter select{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
@@ -78,7 +78,14 @@ h2{font-size:26px;line-height:1.45;letter-spacing:.05em;font-weight:700}
 .switch button[aria-pressed=true]{background:#e1ebe2;color:var(--ever)}
 #grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:17px}
 #grid.compact{grid-template-columns:repeat(5,minmax(0,1fr));gap:11px}
-#grid.years{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+#grid.months{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.period{grid-column:1/-1;display:flex;align-items:center;gap:12px;font-size:19px;line-height:1.5;letter-spacing:.025em;margin:16px 0 0}
+.period:first-child{margin-top:0}
+.period span{font-size:13px;color:var(--gray);font-weight:500}
+.period:after{content:'';height:1px;flex:1;background:var(--line)}
+.period button{order:1;border:1px solid var(--line);border-radius:50%;background:#fffefa;width:36px;height:36px;font-size:14px}
+.period button:hover:not(:disabled){background:#e1ebe2}
+.period button:disabled{cursor:default}
 .card{overflow:hidden;border-radius:16px;aspect-ratio:1.29;position:relative;background:#edeae1;color:white;isolation:isolate}
 .compact .card{border-radius:11px;aspect-ratio:1}
 .photo{position:absolute;inset:0;display:block;width:100%;height:100%;text-align:left;outline-offset:-4px}
@@ -92,8 +99,8 @@ h2{font-size:26px;line-height:1.45;letter-spacing:.05em;font-weight:700}
 .save:hover{transform:scale(1.13)}
 [aria-pressed=true].save svg,#vheart[aria-pressed=true] svg{fill:#f16a57;stroke:#fff}
 .compact .caption{font-size:13px;bottom:10px;left:12px}
-.years .caption{font:700 34px var(--hand);bottom:18px;left:21px;right:21px}
-.years .photo::after{background:linear-gradient(0deg,#0a1f21b0,transparent 52%)}
+.months .caption{font:700 clamp(24px,2.15vw,32px) var(--hand);bottom:18px;left:18px;right:18px}
+.months .photo::after{background:linear-gradient(0deg,#0a1f21b0,transparent 52%)}
 .missing{background:#53685f;color:white;font-size:14px;text-align:center;padding:25% 8px}
 #more{margin:36px auto 0;display:flex}
 #top{position:fixed;bottom:26px;right:20px;background:white;box-shadow:0 2px 18px #213e362a;z-index:5}
@@ -142,9 +149,14 @@ nav{gap:23px}
 #share{padding:0 16px}
 #grid{gap:13px;grid-template-columns:repeat(3,minmax(0,1fr))}
 #grid.compact{grid-template-columns:repeat(4,minmax(0,1fr))}
-#grid.years{grid-template-columns:repeat(2,minmax(0,1fr))}
+#grid.months{grid-template-columns:repeat(2,minmax(0,1fr))}
 #hero{height:315px}
 #banner img{width:94%}
+}
+@media(max-width:880px){
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+.filters{display:flex;grid-row:2;grid-column:1/-1;gap:8px;width:100%}
+.switch{grid-column:2;grid-row:1}
 }
 @media(max-width:790px){
 .header{flex-wrap:wrap;min-height:68px;padding-top:2px}
@@ -156,9 +168,7 @@ nav button{font-size:14px;gap:6px}
 #banner img{width:100%;mask-image:none}
 .story h1{font-size:38px}
 #collection{padding-top:24px}
-.bar{align-items:start;flex-direction:column;gap:14px;margin-bottom:16px}
-.filters{gap:8px;width:100%}
-.switch{margin-left:auto}
+.bar{margin-bottom:16px}
 .caption{font-size:14px;left:12px;right:12px;bottom:10px}
 }
 @media(max-width:620px){
@@ -182,20 +192,23 @@ nav button{font-size:14px;gap:6px}
 h2{font-size:22px}
 .title{gap:11px}
 #count{font-size:13px}
-.filter{font-size:13px;height:38px;padding:0 10px;gap:6px}
+.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.filter{font-size:13px;height:38px;padding:0 7px;gap:6px}
+.filter select{font-size:16px}
 .filter svg:last-of-type{width:13px;margin:0}
 .switch{height:38px}
 .switch button{width:31px}
 #grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #grid.compact{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#grid.years{gap:12px}
+#grid.months{gap:12px}
+.period{font-size:17px;gap:9px}
 .card{border-radius:12px;aspect-ratio:1/1.04}
 .caption{font-size:13px;left:10px;right:10px;bottom:9px}
 .qty{gap:3px;font-size:12px}
 .compact .caption{font-size:11px;left:8px;bottom:7px}
 .save{top:2px;right:2px}
 .save svg{width:19px;height:19px}
-.years .caption{flex-direction:column;align-items:start;gap:0;font-size:24px;bottom:12px;left:13px}
+.months .caption{flex-direction:column;align-items:start;gap:0;font-size:clamp(17px,5.2vw,24px);bottom:12px;left:11px;right:11px}
 .vbar{padding-inline:14px}
 .vbar>div{gap:5px}
 .vbar>div:first-child{flex-direction:column;align-items:start;gap:0;font-size:14px}
@@ -206,9 +219,15 @@ h2{font-size:22px}
 #strip{min-height:74px}
 #modal{padding:24px}
 }
-@media(max-width:375px){
-.filter{padding:0 8px}
+@media(max-width:425px){
 .filter svg:first-child{display:none}
+}
+@media(max-width:375px){
+.filter{padding:0 4px;gap:4px}
+.title{gap:6px}
+h2{font-size:20px}
+#count{font-size:12px;letter-spacing:0}
+.bar{column-gap:6px}
 nav button{font-size:13px}
 .caption{font-size:12px}
 .brand{font-size:22px}

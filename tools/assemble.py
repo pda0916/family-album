@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+from selection import filter_index, visible
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,16 +43,22 @@ def main():
                     name = entry.filename
                     if not re.fullmatch(r"photos/(album\.json|[0-9a-f]{16}\.webp)", name):
                         raise ValueError("Unexpected file in web package")
+                    if name.endswith(".webp") and not visible(Path(name).stem):
+                        continue
                     if name in files or entry.file_size > 8000000:
                         raise ValueError("Duplicate or oversized file")
                     data = z.read(entry)
+                    if name == "photos/album.json":
+                        data = json.dumps(filter_index(json.loads(data)), ensure_ascii=False,
+                                          separators=(",", ":")).encode("utf8")
                     if name.endswith(".webp") and (data[:4] != b"RIFF" or data[8:12] != b"WEBP"):
                         raise ValueError("Invalid photo format")
                     (folder / name).write_bytes(data)
                     files.add(name)
     index = json.loads((folder / "photos/album.json").read_text(encoding="utf8"))
     expected = {"photos/" + r[0] + ".webp" for r in index["rows"]}
-    if (set(index) != {"rows", "features"} or files != expected | {"photos/album.json"}
+    if (not expected or set(index) != {"rows", "features"} or files != expected | {"photos/album.json"}
+            or any("photos/" + r[0] + ".webp" not in expected for r in index["features"])
             or len(expected) != len(index["rows"]) or any(r[2] for r in index["rows"])):
         raise ValueError("Photo selection and package contents do not match")
     print(f"Verified {len(expected)} photographs.")

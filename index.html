@@ -10,15 +10,15 @@
 <title>家的時光｜家庭相簿</title>
 <link rel="icon" href="logo.svg">
 <link rel="preload" href="hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
-<script src="app.js?v=2" defer></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script src="app.js?v=3" defer></script>
 </head>
 <body>
 <header><div class="wrap header">
   <a href="./" class="brand"><img src="logo.svg" width="45" height="42" alt="">家的時光</a>
   <nav aria-label="相簿導覽" hidden>
     <button data-tab="wall" aria-current="page"><i data-icon="photos"></i>時光牆</button>
-    <button data-tab="years"><i data-icon="book"></i>年度相簿</button>
+    <button data-tab="months"><i data-icon="book"></i>月份相簿</button>
     <button data-tab="saved"><i data-icon="heart"></i>我的收藏</button>
   </nav>
   <div id="tools" hidden>
@@ -46,11 +46,12 @@
      <div class="title"><h2 id="heading"></h2><span id="count" aria-live="polite"></span></div>
      <div class="filters">
       <label id="yearLabel" class="filter"><i data-icon="calendar"></i><span>所有年份</span><i data-icon="down"></i><select id="year" aria-label="篩選年份"></select></label>
+      <label class="filter"><span>所有月份</span><i data-icon="down"></i><select id="month" aria-label="篩選月份"></select></label>
       <label class="filter"><i data-icon="users"></i><span>全部人物</span><i data-icon="down"></i><select id="people" aria-label="篩選人物"><option value="">全部人物</option><option value="1">多人合照</option><option value="0">單人入鏡</option></select></label>
-      <div class="switch" id="layout" role="group" aria-label="顯示方式">
-        <button aria-label="按日分組" title="按日分組" aria-pressed="true" id="byDay"><i data-icon="grid"></i></button>
-        <button aria-label="展開所有照片" title="展開所有照片" aria-pressed="false" id="byPhoto"><i data-icon="tiles"></i></button>
-      </div>
+     </div>
+     <div class="switch" id="layout" role="group" aria-label="顯示方式">
+       <button aria-label="按日分組" title="按日分組" aria-pressed="true" id="byDay"><i data-icon="grid"></i></button>
+       <button aria-label="展開所有照片" title="展開所有照片" aria-pressed="false" id="byPhoto"><i data-icon="tiles"></i></button>
      </div>
     </div>
     <div id="note"></div>

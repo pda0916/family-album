@@ -4,7 +4,6 @@ import base64
 from collections import Counter
 import datetime as dt
 import json
-import hashlib
 import io
 import shutil
 import tempfile
@@ -17,6 +16,7 @@ import sys
 import requests
 from PIL import Image
 from sync import input_url, safe_cache, stamp, save
+from selection import public_id, visible
 
 
 
@@ -112,7 +112,7 @@ def fetch_batch(code, batch, size, files):
 
 def export(cache, code, rows, features, hashes):
     ids = [r[0] for r in rows]
-    names = {k: hashlib.sha256(("family-photo-v1-" + k).encode()).hexdigest()[:16] for k in ids}
+    names = {k: public_id(k) for k in ids}
     if len(set(names.values())) != len(ids):
         sys.exit("照片代號重複，已停止匯出。")
     data = dict(rows=[[names[k], date, "", m, x, y, rank] for k, date, _, m, x, y, rank in rows],
@@ -182,7 +182,7 @@ def main():
         if "error" in d or d.get("stamp") != stamp(cache/"thumbs",id_):
             sys.exit("偵測資料不完整或版本不符。請先同步。")
         chosen = choose(item,d)
-        if id_ in exclude or not date:
+        if id_ in exclude or not date or not visible(public_id(id_)):
             report["excluded"] += 1
         elif isinstance(chosen,str):
             report[chosen] += 1
