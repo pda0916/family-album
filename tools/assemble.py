@@ -32,7 +32,8 @@ def download(line):
 def main():
     folder = ROOT / "_site"
     (folder / "photos").mkdir(parents=True, exist_ok=False)
-    for filename in ["index.html", "app.js", "style.css", "logo.svg", "hand.woff2", "OFL.txt"]:
+    for filename in ["index.html", "app.js", "style.css", "logo.svg", "hand.woff2", "OFL.txt",
+                     "album-service.js", "manage.html", "manage.css", "manage.js", "manage-api.js"]:
         shutil.copyfile(ROOT / filename, folder / filename)
     specs = (ROOT / "media.tsv").read_text(encoding="utf8").strip().splitlines()
     files = set()
@@ -57,7 +58,7 @@ def main():
                     files.add(name)
     index = json.loads((folder / "photos/album.json").read_text(encoding="utf8"))
     expected = {"photos/" + r[0] + ".webp" for r in index["rows"]}
-    if (not expected or set(index) != {"rows", "features"} or files != expected | {"photos/album.json"}
+    if (set(index) != {"rows", "features"} or files != expected | {"photos/album.json"}
             or any("photos/" + r[0] + ".webp" not in expected for r in index["features"])
             or len(expected) != len(index["rows"]) or any(r[2] for r in index["rows"])):
         raise ValueError("Photo selection and package contents do not match")

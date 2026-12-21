@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 
 concurrency:
   group: family-pages
@@ -17,15 +19,30 @@ jobs:
     permissions:
       # Access to unpublished release assets is restricted to repository writers.
       contents: write
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      exclusions: ${{ steps.check.outputs.exclusions }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Apply manager removals
+        id: check
+        run: |
+          python tools/apply_removals.py
+          if ! git diff --quiet -- tools/exclude.sha256; then
+            echo "exclusions=$(sha256sum tools/exclude.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            exit 0
+          fi
+          echo "publish=yes" >> "$GITHUB_OUTPUT"
       - name: Verify and assemble the public photo selection
+        if: steps.check.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/assemble.py
       - uses: actions/upload-pages-artifact@v4
+        if: steps.check.outputs.publish == 'yes'
         with:
           path: _site
           retention-days: 1
@@ -33,6 +50,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     needs: build
+    if: needs.build.outputs.publish == 'yes'
     permissions:
       pages: write
       id-token: write
@@ -42,3 +60,24 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  record:
+    runs-on: ubuntu-latest
+    needs: [build, deploy]
+    if: needs.build.outputs.exclusions != ''
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Remember exclusions only after the matching site has been published
+        env:
+          EXPECTED: ${{ needs.build.outputs.exclusions }}
+        run: |
+          python tools/apply_removals.py
+          # A newer batch will be published and recorded on the next run.
+          [ "$(sha256sum tools/exclude.sha256 | cut -d' ' -f1)" = "$EXPECTED" ] || exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- tools/exclude.sha256
+          git commit -m 'Record published album removals'
+          git push origin HEAD:main

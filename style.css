@@ -141,6 +141,9 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
 #modal h3{font-size:15px;margin:18px 0 10px}
 #modal p{font-size:14px;line-height:1.7;color:var(--sub)}
 #modal .solid{margin-top:24px;width:100%;min-height:46px}
+.manageLink{display:flex;gap:6px;width:100%;margin-top:12px;padding:10px 0 3px;font-size:14px;color:var(--sub)}
+.manageLink svg{width:17px;height:17px}
+.manageLink:hover{color:var(--accent)}
 .picker{display:flex;align-items:stretch;gap:8px}
 .picker button{flex:1;flex-direction:column;background:#f6f5f7;font-size:14px;border:1px solid transparent;border-radius:14px;padding:13px 3px;font-weight:600}
 .picker svg{width:23px;height:23px}

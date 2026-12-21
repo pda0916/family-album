@@ -3,6 +3,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const paths = {
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.5m3.5 0h.5m3.5 0h.5M8 17.5h.5m3.5 0h.5"/>',
+  lock:'<rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
   home:'<path d="m3 10 9-7.6 9 7.6v9a2 2 0 0 1-2 2h-4.8v-7h-4.4v7H5a2 2 0 0 1-2-2Z"/>',
   tune:'<path d="M2.5 7h10m5 0h4M2.5 17h4m5 0h10"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>',
   film:'<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke-linejoin="round" stroke-width="1.2"/>',
@@ -114,14 +115,12 @@ async function loadAlbum(){
   const status=$('#status');
   status.textContent='正在翻開相簿…';
   try {
-    const response=await fetch('./photos/album.json',{credentials:'omit',cache:'no-cache'});
-    if(!response.ok) throw Error();
-    const data=await response.json();
+    const data=await window.albumService.load();
     photos=data.rows.map(([id,date,,multi,x,y,rank])=>{
       if(!/^[0-9a-f]{16}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error();
       return {id,date,multi,x,y,rank,year:date.slice(0,4),period:date.slice(0,7)};
     }).sort((a,b)=>b.date.localeCompare(a.date));
-    if(!photos.length){status.textContent='相簿中還沒有照片。';return;}
+    if(!photos.length){status.innerHTML='相簿中還沒有照片。<br><a class="manageLink" href="manage.html">管理照片</a>';return;}
     features=(data.features||[]).map(([id,title,y,x])=>({p:photos.find(p=>p.id===id),title,y,x})).filter(f=>f.p);
     if(!features.length) features=photos.slice(0,5).map(p=>({p,title:'家的時光',x:p.x,y:p.y}));
   } catch {
@@ -317,7 +316,8 @@ function filterPanel(){
     ['人物','who',people,[['','users','全部人物'],['1','users','多人合照'],['0','person','單人入鏡']]],
     ['顯示方式','mode',layout,[['collage','collage','大小拼貼'],['tiles','tiles','整齊方格'],['days','calendar','按日分組']]]
   ];
-  dialog('篩選與顯示方式','<div id="choices"></div><button id="apply" class="solid">套用</button>');
+  dialog('篩選與顯示方式','<div id="choices"></div><button id="apply" class="solid">套用</button>'+
+    '<a class="manageLink" href="manage.html">'+icon('lock')+'管理照片</a>');
   for(const [label,id,value,options] of sets){
     const row=element('div','picker');
     row.id=id;
@@ -577,8 +577,23 @@ viewer.onclose=()=>{
 viewer.onkeydown=e=>{
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();move(e.key==='ArrowRight'?1:-1);}
 };
+let refreshing=false;
+async function checkRemovals(){
+  if(document.hidden||refreshing||!photos.length||!window.albumService)return;
+  refreshing=true;
+  try{
+    const hidden=await window.albumService.removedIds(photos.map(p=>p.id));
+    if(hidden.length)location.reload();
+  }catch{ /* Keep the current view and retry when the device reconnects. */ }
+  finally{refreshing=false;}
+}
+window.addEventListener('pageshow',event=>{if(event.persisted)checkRemovals();});
+window.addEventListener('online',checkRemovals);
+window.addEventListener('storage',event=>{if(event.key?.startsWith('family:removed:'))checkRemovals();});
+setInterval(checkRemovals,60000);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&interval)playing(false);
+  if(!document.hidden)checkRemovals();
   coverRotation?.sync();
 });
 loadAlbum();

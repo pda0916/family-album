@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://pda0916.github.io; connect-src 'self' https://pda0916.github.io https://family-archive-catalog-amh7q.pda0916.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="theme-color" content="#ffffff">
+  <title>管理照片｜家的時光</title>
+  <link rel="icon" href="https://pda0916.github.io/family-album/logo.svg?v=4">
+  <link rel="stylesheet" href="manage.css?v=1">
+  <script type="module" src="manage.js?v=1"></script>
+</head>
+<body>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
+    <symbol id="lens" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  </svg>
+  <header>
+    <div class="bar wrap">
+      <a href="https://pda0916.github.io/family-album/"><svg aria-hidden="true"><use href="#arrow"/></svg>回相簿</a>
+      <h1>管理照片</h1>
+      <button id="logout" hidden>登出</button>
+    </div>
+    <section id="calendar" class="wrap" aria-label="選擇月份" hidden>
+      <button id="newer" class="round" aria-label="較新的月份"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <label><select id="year" aria-label="年份"></select><svg aria-hidden="true"><use href="#down"/></svg></label>
+      <label><select id="month" aria-label="月份"></select><svg aria-hidden="true"><use href="#down"/></svg></label>
+      <button id="older" class="round" aria-label="較早的月份"><svg class="flip" aria-hidden="true"><use href="#arrow"/></svg></button>
+    </section>
+  </header>
+  <main>
+    <section id="entry">
+      <form id="login" method="post">
+        <img class="brand" src="https://pda0916.github.io/family-album/logo.svg?v=4" alt="" width="62" height="57">
+        <h2>家的時光</h2>
+        <p>登入後，就能選擇要從公開相簿移除的照片。</p>
+        <label for="password">管理密碼</label>
+        <div class="passwordField">
+          <svg aria-hidden="true"><use href="#lock"/></svg>
+          <input id="password" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{6}" maxlength="6" required placeholder="請輸入六位數密碼" aria-describedby="loginError" disabled>
+          <button id="reveal" type="button" aria-label="顯示密碼" aria-pressed="false">顯示</button>
+        </div>
+        <p id="loginError" class="error" role="alert"></p>
+        <button type="submit" class="primary" id="signIn" disabled>登入</button>
+        <noscript>請先啟用 JavaScript。</noscript>
+      </form>
+    </section>
+    <div id="status" class="wrap" hidden>
+      <p id="statusText" role="status"></p>
+      <button id="retry" class="subtle" hidden>重新載入</button>
+    </div>
+    <section id="library" class="wrap" aria-label="公開相簿的照片" hidden>
+      <div class="hint">
+        <strong id="total" aria-live="polite"></strong>
+        <span>點照片選取，點放大鏡看大圖</span>
+      </div>
+      <div id="result" role="status" hidden></div>
+      <div id="grid"></div>
+    </section>
+  </main>
+  <template id="card">
+    <article>
+      <button class="pick" aria-pressed="false">
+        <span class="mark"><svg aria-hidden="true"><use href="#tick"/></svg></span>
+      </button>
+      <button class="zoom"><svg aria-hidden="true"><use href="#lens"/></svg></button>
+    </article>
+  </template>
+  <div id="actions" hidden>
+    <button id="clear">清空選取</button>
+    <strong id="count" aria-live="polite"></strong>
+    <button id="review" class="primary">檢查並移除</button>
+  </div>
+  <p id="toast" role="status" hidden></p>
+
+  <dialog id="viewer" aria-labelledby="photoDate">
+    <div class="viewerBar">
+      <h2 id="photoDate"></h2>
+      <button class="round" id="closeViewer" aria-label="關閉大圖"><svg aria-hidden="true"><use href="#cross"/></svg></button>
+    </div>
+    <div id="stage"></div>
+    <div class="viewerBar">
+      <button class="round" id="previous" aria-label="上一張"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <button id="pickCurrent" class="primary"></button>
+      <button class="round" id="next" aria-label="下一張"><svg class="flip" aria-hidden="true"><use href="#arrow"/></svg></button>
+    </div>
+    <p id="viewerMessage" role="status"></p>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="question" aria-describedby="notice">
+    <h2 id="question"></h2>
+    <p id="notice">更新後，所有訪客都無法再從相簿看到這些照片。pCloud 原始檔會保留，網站更新需要一些時間。</p>
+    <p class="tip">點縮圖上的 ×，就能將照片保留在相簿。</p>
+    <div id="selection"></div>
+    <p class="error" id="removeError" role="alert"></p>
+    <div class="options">
+      <button id="cancel" class="subtle" autofocus>取消</button>
+      <button id="remove" class="primary">確認移除</button>
+    </div>
+  </dialog>
+</body>
+</html>
