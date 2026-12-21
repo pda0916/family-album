@@ -307,7 +307,22 @@
     status('正在載入低畫質…');
     return low;
   }
-  function player(id, stage, unavailable) {
+  // The manager only needs the full mobile copy. Never create the original
+  // stream or probe the network in this mode, even after a playback error.
+  function reviewPlayer(id, status, unavailable) {
+    const video = media('./previews/full/' + id + '.mp4');
+    video.poster = videoPoster(id);
+    status('低畫質 · 完整影片');
+    video.addEventListener('playing', () => status('低畫質 · 完整影片', true));
+    video.addEventListener('error', () => {
+      if (video.isConnected) {
+        status('');
+        unavailable('low');
+      }
+    });
+    return video;
+  }
+  function player(id, stage, unavailable, {review = false, seconds = 0} = {}) {
     const url = videoURL('play', id);
     const badge = document.createElement('span');
     badge.className = 'playbackStatus';
@@ -318,6 +333,8 @@
       badge.classList.toggle('brief', brief);
       badge.hidden = !message;
     }
+    // Even a slow /long.json must not start a multi-GB transfer in review mode.
+    if (review && (fullCopies.has(id) || seconds >= 600)) return reviewPlayer(id, status, unavailable);
     if (fullCopies.has(id)) return longPlayer(id, url, stage, status, unavailable);
     const preview = intros.has(id) ? media('./previews/' + id + '.mp4') : null;
     const original = media(url);
