@@ -603,7 +603,7 @@ async function memories(){
   }
 }
 // Keep travel media separate, even when dates coincide with family photos.
-let travelItems=[], travelRequest=0;
+let travelItems=[], travelRequest=0, tripObserver;
 const tripPicker=$('#tripPicker');
 tripPicker.onchange=()=>{
   const trip=$$('.trip')[Number(tripPicker.value)];
@@ -639,14 +639,50 @@ function travelTile(item,stills,index){
   }else img.src=url;
   return b;
 }
+// Leave enough space for unloaded rows so the trip picker and the scroll
+// position stay accurate even when a trip contains hundreds of photos.
+function tripGrids(section,items,stills){
+  const size=48; // whole rows at all three column counts
+  let photoIndex=0;
+  for(let offset=0;offset<items.length;offset+=size){
+    const grid=element('div','tripGrid');
+    const part=items.slice(offset,offset+size);
+    const first=photoIndex;
+    photoIndex+=part.filter(item=>item.kind==='photo').length;
+    const fill=()=>{
+      let i=first;
+      for(const item of part)grid.append(travelTile(item,stills,item.kind==='photo'?i++:0));
+    };
+    section.append(grid);
+    if(!tripObserver){fill();continue;}
+    for(const columns of [3,4,6])grid.style.setProperty('--rows'+columns,Math.ceil(part.length/columns));
+    grid.fillTrip=fill;
+    tripObserver.observe(grid);
+  }
+}
 function renderTrips(){
   posterObserver?.disconnect();
+  tripObserver?.disconnect();
+  tripObserver=null;
   if(!travelItems.length){
     $('#travelBar').hidden=true;
     wall.replaceChildren(element('p','empty','目前沒有旅行照片或影片。'));
     return;
   }
   if('IntersectionObserver' in window){
+    if(travelItems.length>400){
+      tripObserver=new IntersectionObserver(entries=>{
+        for(const {target,isIntersecting} of entries){
+          if(!target.isConnected)continue;
+          if(isIntersecting){
+            if(!target.childElementCount)target.fillTrip();
+          }else if(target.childElementCount&&!target.contains(document.activeElement)){
+            for(const img of target.querySelectorAll('img'))posterObserver.unobserve(img);
+            target.replaceChildren();
+          }
+        }
+      },{rootMargin:'1100px 0px'});
+    }
     posterObserver=new IntersectionObserver((entries,observer)=>{
       for(const {target,isIntersecting} of entries){
         if(!isIntersecting||!target.isConnected)continue;
@@ -662,8 +698,15 @@ function renderTrips(){
   tripPicker.replaceChildren(new Option('選擇行程',''));
   $('#travelBar').hidden=false;
   const sections=[];
+  let yearGroup;
   for(const [title,items] of trips){
-    tripPicker.add(new Option(title,String(sections.length)));
+    const year=items[0].date.slice(0,4)+' 年';
+    if(yearGroup?.label!==year){
+      yearGroup=document.createElement('optgroup');
+      yearGroup.label=year;
+      tripPicker.append(yearGroup);
+    }
+    yearGroup.append(new Option(title,String(sections.length)));
     const section=element('section','trip');
     const heading=element('h3','sectionTitle',title);
     const stills=items.filter(item=>item.kind==='photo');
@@ -674,10 +717,8 @@ function renderTrips(){
     const dates=items.map(item=>item.date).sort();
     const start=dates[0],end=dates.at(-1);
     const range=start===end?dateText(start):dateText(start)+' 至 '+(start.slice(0,7)===end.slice(0,7)?Number(end.slice(-2))+' 日':dateText(end));
-    const grid=element('div','tripGrid');
-    let i=0;
-    for(const item of items)grid.append(travelTile(item,stills,item.kind==='photo'?i++:0));
-    section.append(heading,element('p','tripDates',range),grid);
+    section.append(heading,element('p','tripDates',range));
+    tripGrids(section,items,stills);
     sections.push(section);
   }
   wall.replaceChildren(...sections);
@@ -761,6 +802,7 @@ function render(direction=0){
   coverRotation?.dispose();
   coverRotation=null;
   posterObserver?.disconnect();
+  tripObserver?.disconnect();
   videoMonths.clear();
   videos=[];
   travelItems=[];

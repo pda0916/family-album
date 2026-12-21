@@ -142,7 +142,7 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
 .memoryCaption{left:10px;right:10px;bottom:8px;display:flex;align-items:center;justify-content:space-between;font-size:14px;line-height:1.3;text-shadow:0 1px 4px #120710ad}
 .duration{font-size:13px;font-variant-numeric:tabular-nums}
 
-/* The trip picker stays with the toolbar while the ten outings scroll. */
+/* The trip picker stays with the toolbar while the outings scroll. */
 #travelBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px}
 #travelBar label{position:relative;min-width:0}
 #tripPicker{
@@ -155,7 +155,9 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
 .trip .sectionTitle{justify-content:space-between;align-items:center;padding-bottom:2px}
 .trip .sectionTitle span{white-space:nowrap}
 .tripDates{padding-bottom:12px}
-.tripGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.tripGrid{--gap:4px;--rows:var(--rows6);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:1fr;gap:var(--gap)}
+.tripGrid+.tripGrid{margin-top:var(--gap)}
+.tripGrid:empty::before{content:'';grid-row:var(--rows);width:100%;aspect-ratio:1}
 .tripGrid button{position:relative;width:100%;min-width:0;aspect-ratio:1;overflow:hidden;border-radius:6px;scroll-margin-block:130px 110px}
 .tripPhoto{font-size:14px;color:#645761;background:#f4eff1}
 .tripGrid img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -229,7 +231,7 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .sectionTitle{padding-inline:16px}
   #calendar{padding:0 10px}
   #videoCalendar,#travelBar,.tripDates{padding-inline:16px}
-  .tripGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tripGrid{--rows:var(--rows4);grid-template-columns:repeat(4,minmax(0,1fr))}
   #paging{padding-inline:16px}
 }
 @media(max-width:760px){
@@ -266,7 +268,7 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .memoryCaption{left:8px;right:8px;bottom:7px;font-size:13px}
   .memoryPlay{width:31px;height:31px}
   .memoryPlay svg{width:14px;height:14px}
-  .tripGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+  .tripGrid{--gap:2px;--rows:var(--rows3);grid-template-columns:repeat(3,minmax(0,1fr))}
   .tripGrid button{border-radius:0}
   .trip .sectionTitle{font-size:18px;padding-top:16px}
   .tripDates{padding-bottom:10px}
