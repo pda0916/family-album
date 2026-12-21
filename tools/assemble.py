@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 from selection import filter_index, visible
 
 ROOT = Path(__file__).resolve().parents[1]
+SHARE_PHOTO = "b25f98205ce0114a"  # Public album alias, never a pCloud file ID.
 
 
 def download(line, preview=False, full=False):
@@ -115,6 +116,17 @@ def thumbnail(source):
         tile.save(source.parent.parent / "thumbs" / source.name, "WEBP", quality=75, method=3)
 
 
+def share_preview(folder, expected):
+    """Rebuild the chat preview from the published set, falling back to the family illustration."""
+    name = f"photos/{SHARE_PHOTO}.webp"
+    source = folder / name if name in expected and visible(SHARE_PHOTO) else ROOT / "cover.png"
+    with Image.open(source, formats=["WEBP", "PNG"]) as photo:
+        tile = ImageOps.fit(photo.convert("RGB"), (840, 840), method=Image.Resampling.LANCZOS,
+                            centering=(0.5, 0.65))
+        tile.info.clear()
+        tile.save(folder / "share.jpg", "JPEG", quality=88, optimize=True)
+
+
 def additions(data):
     """Only accept dated photo records from the local monthly review."""
     rows = json.loads(data)
@@ -173,6 +185,7 @@ def main():
             or len(expected) != len(index["rows"]) or any(r[2] for r in index["rows"])):
         raise ValueError("Photo selection and package contents do not match")
     # Derive thumbnails only from the verified, post-exclusion set. Never reuse old tiles.
+    share_preview(folder, expected)
     (folder / "thumbs").mkdir()
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(thumbnail, (folder / name for name in expected)))
