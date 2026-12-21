@@ -100,11 +100,19 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
 .dayLabel{inset:0;display:flex;align-items:end;justify-content:space-between;padding:5%;gap:4px}
 .dayLabel:before{background:linear-gradient(0deg,#16121ca8,transparent 42%);z-index:-1}
 .quantity{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:500}
-#paging{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:14px 0}
-.page{min-height:44px;padding:0 12px;font-size:15px;color:var(--sub)}
-.page:hover{color:var(--accent)}
-.page svg{width:16px}
-.earlier{margin-left:auto;flex-direction:row-reverse}
+/* Keep the month buttons above the floating back-to-top control at the end of the wall. */
+#paging{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:20px 0 44px}
+#paging:empty{padding-block:14px}
+.page{
+  width:100%;max-width:220px;min-height:56px;padding:8px 12px;gap:10px;
+  border:1px solid #f1a9be;border-radius:999px;background:var(--blush);color:#992548;
+  font-size:17px;line-height:1.35;font-weight:700;font-variant-numeric:tabular-nums
+}
+.page svg{width:32px;height:32px;padding:5px;border-radius:50%;background:var(--accent);color:white;stroke-width:3}
+.earlier{grid-column:2;justify-self:end;flex-direction:row-reverse}
+.page:focus-visible{outline-color:#992548;outline-offset:2px}
+@media(hover:hover){.page:hover{background:#ffdfeb;border-color:var(--accent)}}
+.page:active:not(:disabled){background:#ffcfdf;opacity:1}
 @media(min-width:761px){
   .collage .frame:nth-child(5):nth-last-child(n+3),
   .collage .frame:nth-child(12n+14):nth-last-child(n+6),
@@ -200,6 +208,7 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .sectionTitle{padding-inline:16px}
   #calendar{padding:0 10px}
   #videoCalendar{padding-inline:16px}
+  #paging{padding-inline:16px}
 }
 @media(max-width:760px){
   .toolbar{height:53px;padding-inline:10px}
@@ -235,8 +244,9 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .memoryCaption{left:8px;right:8px;bottom:7px;font-size:13px}
   .memoryPlay{width:31px;height:31px}
   .memoryPlay svg{width:14px;height:14px}
-  #paging{padding:12px 4px}
-  .page{font-size:13px;padding:0 7px;gap:3px}
+  #paging{padding:16px 12px 30px}
+  #paging:empty{padding-block:12px}
+  .page{min-height:54px;padding-inline:8px;font-size:16px;gap:8px}
   #dock{padding:5px 8px;background:#fffefee0}
   #dock button:hover:not([aria-current]){color:var(--ink)}
   #dock button{font-size:11px;gap:3px;height:50px}
@@ -261,6 +271,9 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .memories{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:365px){
+  #paging{gap:8px;padding-inline:8px}
+  .page{font-size:15px;gap:5px;padding-inline:5px}
+  .page svg{width:28px;height:28px;padding:4px}
   #videoCalendar{padding-inline:9px;gap:5px}
   #videoCalendar select{padding-inline:10px 25px}
   #videoCount{font-size:13px}
