@@ -91,7 +91,7 @@ def check(path, length, last, final=False):
     return "audio" in streams
 
 
-def encode(folder, key, start):
+def encode(folder, key, start, local=None):
     live = selected()
     folder.mkdir(exist_ok=True, parents=True)
     if key not in live:
@@ -114,6 +114,26 @@ def encode(folder, key, start):
         "-maxrate", "300k", "-bufsize", "550k", "-threads", "4",
         "-af", "aresample=24000:async=1:first_pts=0,apad", "-c:a", "pcm_s16le", "-ac", "1",
     ]
+    if local is not None:
+        # For a tail segment the rounded catalogue value can be off by half
+        # a second. Bound PCM padding to the exact duration of this track.
+        info = subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=duration", "-of", "json", str(local)
+        ], stderr=subprocess.DEVNULL, timeout=60)
+        exact = float(json.loads(info)["streams"][0]["duration"])
+        if abs(total-exact) > 1.1:
+            raise ValueError("Source duration mismatch")
+        end = str(round(exact-start, 6)) if last else str(length)
+        args = args[args.index("-ss"):]
+        args[args.index("-i")+1] = str(local)
+        args[args.index("-t")+1] = end
+        args.remove("-shortest")
+        args[args.index("-af")+1] += ",atrim=duration=" + end
+        ffmpeg(args, dest, 800)
+        check(dest, length, last)
+        print(f"Verified recovered {length}s section")
+        return
     for attempt in range(3):
         try:
             ffmpeg(args, dest, 650)

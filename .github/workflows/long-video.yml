@@ -1,6 +1,11 @@
 name: Prepare full mobile videos
 on:
   workflow_dispatch:
+    inputs:
+      recover:
+        description: Reuse checked sections from the original mobile conversion
+        type: boolean
+        default: false
 
 concurrency:
   group: family-long-video
@@ -9,7 +14,7 @@ permissions: {}
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.recover
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -57,9 +62,11 @@ jobs:
 
   save:
     needs: encode
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.encode.result == 'success' || inputs.recover)
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,10 +78,22 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
           fi
       - uses: actions/download-artifact@v4
+        if: ${{ !inputs.recover }}
         with:
           pattern: section-*
           path: ${{ runner.temp }}/parts
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: inputs.recover
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50730770436
+          pattern: section-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - name: Restore missing sections from validated source ranges
+        if: inputs.recover
+        run: python tools/recover_video.py "$RUNNER_TEMP/parts"
       - name: Verify continuous movies and save draft packages
         env:
           GH_TOKEN: ${{ github.token }}
