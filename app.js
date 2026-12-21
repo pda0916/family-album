@@ -9,7 +9,6 @@ const paths = {
   person:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2c0-3 3-5 8-5s8 2 8 5v2"/>',
   collage:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18m-6-12v12m-6 0v6m6-6v6"/>',
   heart:'<path d="M20.8 5.7a5.5 5.5 0 0 0-7.9 0l-.9 1-.9-1a5.5 5.5 0 0 0-7.9 7.7L12 22l8.8-8.6a5.5 5.5 0 0 0 0-7.7Z"/>',
-  share:'<path d="M8 5.5 12 2l4 3.5M12 3v12M7 9H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/>',
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M16 5a3.5 3.5 0 0 1 0 6.5m2.5 3a4.8 4.8 0 0 1 3 4.5v1"/>',
   grid:'<rect width="7" height="7" rx="2.1" x="3" y="3"/><rect width="7" height="7" rx="2.1" x="14" y="3"/><rect width="7" height="7" rx="2.1" x="3" y="14"/><rect width="7" height="7" rx="2.1" x="14" y="14"/>',
   tiles:Array.from({length:9},(_,i)=>'<rect x="'+(3+i%3*7)+'" y="'+(3+Math.floor(i/3)*7)+'" width="4" height="4" rx=".6" stroke-width="1.4"/>').join(''),
@@ -19,7 +18,6 @@ const paths = {
   left:'<path d="m15 5-7 7 7 7"/>',right:'<path d="m9 5 7 7-7 7"/>',
   down:'<path d="m6 9 6 6 6-6"/>',up:'<path d="m6 15 6-6 6 6"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
-  link:'<path d="m10 14 4-4m-6.5 1L5 13.5a4 4 0 0 0 5.5 5.5l3-3m-2-8 2-2.5a4 4 0 0 1 6 5.5l-2 2"/>',
 };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+paths[name]+'</svg>';
 $$('[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon));
@@ -81,23 +79,6 @@ function message(text) {
   $('#toast').hidden=false;
   toastTimer=setTimeout(()=>$('#toast').hidden=true,2800);
 }
-$('#share').onclick=()=>{
-  const active=calendarView();
-  dialog('分享家庭相簿','<p>這是公開相簿，任何人都能瀏覽所有月份。</p>'+
-    (active?'<div id="shareOptions" class="picker"><button aria-pressed="true">這個月</button><button aria-pressed="false">整本相簿</button></div>':'')+
-    '<div class="field">'+icon('link')+'<input readonly aria-label="公開網址" id="shareURL"></div><button class="solid" id="copy">'+icon('link')+'複製網址</button>');
-  const field=$('#shareURL');
-  field.value=active?base+'?month='+period:base;
-  $$('#shareOptions button').forEach((b,i)=>b.onclick=()=>{
-    $$('#shareOptions button').forEach(option=>option.setAttribute('aria-pressed',String(option===b)));
-    field.value=i?base:base+'?month='+period;
-  });
-  field.onclick=()=>field.select();
-  $('#copy').onclick=async()=>{
-    try {await navigator.clipboard.writeText(field.value);modal.close();message('已複製相簿網址');}
-    catch {field.select();$('#copy').textContent='請手動複製選取的網址';}
-  };
-};
 function clearFragment(){
   if(location.hash)history.replaceState(null,'',location.pathname+location.search);
 }

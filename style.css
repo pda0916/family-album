@@ -143,11 +143,6 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
 .picker button{flex:1;flex-direction:column;background:#f6f5f7;font-size:14px;border:1px solid transparent;border-radius:14px;padding:13px 3px;font-weight:600}
 .picker svg{width:23px;height:23px}
 .picker button[aria-pressed=true]{color:var(--accent);background:var(--blush);border-color:#f9adbf}
-#shareOptions{margin:20px 0 0}
-#shareOptions button{padding:9px 4px}
-.field{display:flex;align-items:center;gap:10px;padding:0 14px;margin-top:14px;border:1px solid #dedde0;border-radius:12px}
-.field:focus-within{border-color:var(--rose)}
-.field input{width:100%;min-width:0;padding:13px 0;background:none;border:0;outline:none}
 #modal.overview{width:min(94vw,756px);padding:0}
 .overview .close{position:sticky!important;float:right;margin:12px 14px -56px 0;top:12px!important}
 #modal.overview h2{position:sticky;top:0;margin:0;background:#fff;z-index:2;padding:20px 60px 12px 22px}
