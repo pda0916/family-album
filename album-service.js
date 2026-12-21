@@ -322,6 +322,12 @@
     });
     return video;
   }
+  // Native video fullscreen is tied to one element. Reuse the buffered movie
+  // and the normal handoff when someone expands a short opening clip.
+  const introSources = new WeakMap();
+  function fullscreenSource(video) {
+    return introSources.get(video) || {video};
+  }
   function player(id, stage, unavailable, {review = false, seconds = 0} = {}) {
     const url = videoURL('play', id);
     const badge = document.createElement('span');
@@ -361,6 +367,7 @@
     // paused until handoff so that only one element can ever produce sound.
     let start = 9, resume = true;
     preview.setAttribute('data-intro', 'short');
+    introSources.set(preview, {video:original, activate:switchToOriginal});
     standby(original, true);
     stage.append(original);
     // Register the second video during the same tap for mobile browsers.
@@ -420,5 +427,5 @@
     });
     return preview;
   }
-  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,videoOriginal,durationLabel,player};
+  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,videoOriginal,durationLabel,player,fullscreenSource};
 })();

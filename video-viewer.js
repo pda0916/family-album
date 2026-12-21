@@ -1,4 +1,5 @@
-// Keep fullscreen on the frame when playback moves between two video elements.
+// Prefer the system video player on WebKit. Other browsers can fullscreen
+// the frame, keeping its controls and preview-to-original transitions.
 (() => {
   const button = document.getElementById('videoZoom');
   const frame = button.closest('.filmFrame');
@@ -28,6 +29,25 @@
   button.replaceChildren(svg, label);
   let fillWindow = false;
   let fitChoice = null;
+  let pendingNative = null;
+  const source = () => window.albumService.fullscreenSource(current());
+  const nativeMethod = video => video.webkitEnterFullscreen || video.webkitEnterFullScreen;
+  const nativeReady = video => video.readyState >= 1 && !video.error &&
+    video.webkitSupportsFullscreen !== false && !!nativeMethod(video);
+  function clearFallback() {
+    pendingNative = null;
+    fillWindow = false;
+    render();
+  }
+  function enterNative({video, activate}) {
+    if (!nativeReady(video)) return false;
+    try {
+      activate?.();
+      nativeMethod(video).call(video);
+      clearFallback();
+      return true;
+    } catch { return false; }
+  }
   // Keep the sizing mode on the frame, across preview/original handoffs.
   function updateFit() {
     const video = current();
@@ -39,20 +59,15 @@
     frame.classList.toggle('fillVideo', crop);
     fit.hidden = !open;
     fit.textContent = crop ? '完整畫面' : '填滿螢幕';
-    // WebKit's native video player controls its own sizing. Offer it separately
-    // if the host limits element fullscreen, but never launch a 10 s intro there.
-    native.hidden = !ready || !fillWindow || !video.webkitEnterFullscreen ||
-      video.webkitSupportsFullscreen === false || video.hasAttribute('data-intro');
+    // A fresh tap may be required if the movie loaded after the first gesture.
+    native.hidden = !open || !fillWindow || !nativeReady(source().video);
   }
   fit.addEventListener('click', () => {
     fitChoice = !frame.classList.contains('fillVideo');
     updateFit();
   });
   native.addEventListener('click', () => {
-    const video = current();
-    if (!video || video.hasAttribute('data-intro')) return;
-    try { video.webkitEnterFullscreen(); }
-    catch { native.hidden = true; }
+    if (dialog.open && current()) enterNative(source());
   });
   // Also handle rotation, another video selected by keyboard in management,
   // and a standby stream becoming visible after it has already loaded.
@@ -60,7 +75,17 @@
   new MutationObserver(updateFit).observe(stage, {
     childList:true, subtree:true, attributes:true, attributeFilter:['aria-hidden']
   });
-  stage.addEventListener('loadedmetadata', updateFit, true);
+  stage.addEventListener('loadedmetadata', event => {
+    if (pendingNative === event.target) {
+      pendingNative = null;
+      if (fillWindow && dialog.open && current() && source().video === event.target &&
+          navigator.userActivation?.isActive !== false && enterNative(source())) return;
+    }
+    updateFit();
+  }, true);
+  for (const name of ['webkitbeginfullscreen','webkitendfullscreen']) {
+    stage.addEventListener(name, clearFallback, true);
+  }
   stage.addEventListener('resize', updateFit, true);
   if (window.ResizeObserver) new ResizeObserver(updateFit).observe(frame);
   else window.addEventListener('resize', updateFit);
@@ -77,32 +102,32 @@
       'M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5');
   }
   function restore() {
-    fillWindow = false;
+    clearFallback();
+    const video = current();
+    if (video?.webkitDisplayingFullscreen) video.webkitExitFullscreen?.();
     if (fullscreen() === frame) {
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       if (exit) Promise.resolve(exit.call(document)).catch(render);
     }
-    render();
-  }
-  function maximize() {
-    if (!dialog.open || !current()) return;
-    fillWindow = true;
-    render();
   }
   button.addEventListener('click', async () => {
     if (fillWindow || fullscreen() === frame) return restore();
-    const video = current();
-    if (!video) return;
+    if (!dialog.open || !current()) return;
+    // WebKit requires the native request in the tap handler, before any await.
+    const target = source();
+    if (enterNative(target)) return;
     const request = frame.requestFullscreen || frame.webkitRequestFullscreen;
     if (request && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) !== false) {
       try {
-        await request.call(frame);
+        await request.call(frame, {navigationUI:'hide'});
         if (!dialog.open) restore();
         return;
       } catch { /* Embedded browsers can prohibit native fullscreen. */ }
     }
-    // Keep our edge-to-edge layout available on iPhone and in embedded browsers.
-    maximize();
+    if (!dialog.open || !current() || source().video !== target.video) return;
+    fillWindow = true;
+    if (!target.video.readyState && nativeMethod(target.video)) pendingNative = target.video;
+    render();
   });
   for (const event of ['fullscreenchange','webkitfullscreenchange']) {
     document.addEventListener(event, render);
