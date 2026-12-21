@@ -86,7 +86,7 @@ h1{font-size:23px;line-height:1.2;font-weight:700}
 .coverLabel span{font-size:15px;font-weight:500;letter-spacing:.035em}
 .coverControls{right:5%;bottom:5%;display:flex;align-items:center;gap:10px}
 .coverControls button{width:48px;height:48px;border:1.5px solid #fffb;border-radius:50%;background:#17131e45;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.coverNext svg{width:23px;height:23px;stroke-width:2.6}
+.coverPrev svg,.coverNext svg{width:23px;height:23px;stroke-width:2.6}
 .coverToggle svg{width:18px;height:18px}
 .loved{right:8px;top:8px;filter:drop-shadow(0 1px 3px #1e022052)}
 .loved svg,#vheart[aria-pressed=true] svg{fill:#f45881;stroke:white}
@@ -207,7 +207,7 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   .coverLabel span{font-size:13px}
   .coverControls{gap:8px}
   .coverControls button{width:44px;height:44px}
-  .coverNext svg{width:21px;height:21px}
+  .coverPrev svg,.coverNext svg{width:21px;height:21px}
   .coverToggle svg{width:16px;height:16px}
   .days{--cols:2}
   .dayLabel{font-size:14px}
@@ -239,6 +239,9 @@ dialog::backdrop{background:#18142275;backdrop-filter:blur(6px)}
   #strip{min-height:74px}
 }
 @media(max-width:365px){
+  .coverLabel{flex-direction:column;align-items:flex-start;gap:2px}
+  .coverLabel strong{font-size:26px}
+  .coverControls{gap:5px}
   #overview{width:50px}
   #months button{font-size:16px}
   #modal{padding:19px}

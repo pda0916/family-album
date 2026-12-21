@@ -179,8 +179,13 @@ function addPhoto(parent,p,eager){
 }
 // The cover has its own cursor and timer, independent of the full-screen viewer.
 function rotatingCover(frame,photo,list,slots){
-  let shown=0, candidate=1, timer, observer, inView=true;
-  let next=image(list[candidate],false);
+  let shown=0, timer, observer, inView=true;
+  function preload(step,from=shown){
+    let index=(from+step+list.length)%list.length;
+    if(index===shown)index=(index+step+list.length)%list.length;
+    return {index,img:image(list[index],false)};
+  }
+  let next=preload(1), prev=preload(-1);
   const controls=element('div','coverControls');
   const toggle=button('coverToggle','','',()=>{
     coverPaused=!coverPaused;
@@ -194,14 +199,17 @@ function rotatingCover(frame,photo,list,slots){
   function visible(){
     return frame.isConnected&&inView&&!document.hidden&&!viewer.open&&!modal.open;
   }
-  function sync(){
+  function cancelPending(){
     clearTimeout(timer);
-    next.onload=next.onerror=null;
+    next.img.onload=next.img.onerror=prev.img.onload=prev.img.onerror=null;
+  }
+  function sync(){
+    cancelPending();
     if(visible()&&!coverPaused)timer=setTimeout(advance,coverDelay);
   }
-  function advance(){
-    clearTimeout(timer);
-    const incoming=next;
+  function advance(step=1){
+    cancelPending();
+    const {index:candidate,img:incoming}=step<0?prev:next;
     function swap(){
       incoming.onload=incoming.onerror=null;
       if(!visible())return;
@@ -222,11 +230,10 @@ function rotatingCover(frame,photo,list,slots){
         const p=list[shown];
         photo.querySelector('.loved').replaceWith(badge(p));
         photo.setAttribute('aria-label',dateText(p.date)+'，第 '+fmt(shown+1)+' 張照片');
-      }
-      // Keep the current picture on a failed download and try the following one.
-      candidate=(candidate+1)%list.length;
-      if(candidate===shown)candidate=(candidate+1)%list.length;
-      next=image(list[candidate],false);
+        next=preload(1);
+        prev=preload(-1);
+      }else if(step<0)prev=preload(-1,candidate);
+      else next=preload(1,candidate);
       sync();
     }
     if(incoming.complete)swap();
@@ -234,7 +241,11 @@ function rotatingCover(frame,photo,list,slots){
   }
   photo.onclick=()=>openViewer(list,shown);
   updateToggle();
-  controls.append(toggle,button('coverNext','right','下一張封面照片',advance));
+  controls.append(
+    button('coverPrev','left','上一張封面照片',()=>advance(-1)),
+    toggle,
+    button('coverNext','right','下一張封面照片',()=>advance(1))
+  );
   frame.append(controls);
   if('IntersectionObserver' in window){
     observer=new IntersectionObserver(([entry])=>{
@@ -243,9 +254,8 @@ function rotatingCover(frame,photo,list,slots){
     observer.observe(frame);
   }
   return {sync,dispose(){
-    clearTimeout(timer);
+    cancelPending();
     observer?.disconnect();
-    next.onload=next.onerror=null;
   }};
 }
 function photoGrid(items,key,style=layout){
