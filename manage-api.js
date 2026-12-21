@@ -1,4 +1,4 @@
-import './album-service.js?v=8';
+import './album-service.js?v=9';
 const {request,load,remember,digest} = window.albumService;
 // A tab can survive reload or back navigation. Never keep the PIN or use localStorage for login.
 const key = 'family:admin:' + location.pathname;
@@ -40,6 +40,7 @@ export async function login(password) {
 }
 export async function loadItems(type) {
   requireLogin();
+  if (type === 'travel') return window.albumService.loadTravel();
   return type === 'videos' ? window.albumService.loadVideos() : load();
 }
 export async function removeItems(ids) {

@@ -10,10 +10,10 @@
 <title>家的時光｜家庭相簿</title>
 <link rel="icon" href="logo.svg?v=4">
 <link rel="preload" href="hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <link rel="stylesheet" href="video-viewer.css?v=4">
-<script src="album-service.js?v=8" defer></script>
-<script src="app.js?v=12" defer></script>
+<script src="album-service.js?v=9" defer></script>
+<script src="app.js?v=13" defer></script>
 </head>
 <body>
 <header id="mast" hidden>
@@ -28,6 +28,7 @@
       </h1>
       <button id="settings" class="round" aria-label="篩選與顯示方式" title="篩選與顯示方式"><i data-icon="tune"></i></button>
       <a id="manageVideos" href="manage.html?type=videos" aria-label="管理影片" hidden><i data-icon="lock"></i>管理影片</a>
+      <a id="manageTravel" href="manage.html?type=travel" hidden><i data-icon="lock"></i>管理旅行</a>
     </div>
     <div id="calendar">
       <button id="overview" aria-label="月份相簿" title="月份相簿"><i data-icon="grid"></i></button>
@@ -39,6 +40,10 @@
       <label><select id="videoYear" aria-label="影片年份"></select><i data-icon="down"></i></label>
       <label><select id="videoMonth" aria-label="影片月份"></select><i data-icon="down"></i></label>
       <span id="videoCount"></span>
+    </div>
+    <div id="travelBar" hidden>
+      <label><select id="tripPicker" aria-label="前往旅行行程"></select><i data-icon="down"></i></label>
+      <span id="travelCount"></span>
     </div>
   </div>
 </header>
@@ -54,7 +59,7 @@
 </main>
 <nav id="dock" aria-label="相簿導覽" hidden>
   <button data-tab="wall"><i data-icon="home"></i>相簿</button>
-  <button data-tab="group"><i data-icon="users"></i>合照</button>
+  <button data-tab="travel"><i data-icon="suitcase"></i>旅行</button>
   <button data-tab="memories"><i data-icon="film"></i>回憶</button>
   <button data-tab="saved"><i data-icon="heart"></i>收藏</button>
 </nav>

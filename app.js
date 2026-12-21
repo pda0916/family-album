@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const paths = {
+  suitcase:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M9 6V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v2M8 6v14m8-14v14M7 20v1.5M17 20v1.5"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.5m3.5 0h.5m3.5 0h.5M8 17.5h.5m3.5 0h.5"/>',
   lock:'<rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
   home:'<path d="m3 10 9-7.6 9 7.6v9a2 2 0 0 1-2 2h-4.8v-7h-4.4v7H5a2 2 0 0 1-2-2Z"/>',
@@ -31,7 +32,8 @@ let toastTimer, viewing=[], current=0, interval, changed=false;
 const coverDelay=3000;
 let coverRotation=null, coverPaused=false;
 const wall=$('#wall');
-const calendarView=()=>tab==='wall'||tab==='group';
+const calendarView=()=>tab==='wall';
+let familyLoaded=false;
 const monthName=key=>Number(key.slice(5,7))+'月';
 const initial=new URLSearchParams(location.search).get('month');
 const initialVideos=new URLSearchParams(location.search).get('tab')==='memories';
@@ -49,7 +51,7 @@ const openingFrames=['68d61f98cb8d1d72','661bfd26687d5c3a','586db705c282ff4e',
 const fmt=n=>n.toLocaleString('zh-TW');
 const monthText=key=>key.slice(0,4)+' 年 '+Number(key.slice(5,7))+' 月';
 const dateText=d=>d.slice(0,4)+' 年 '+Number(d.slice(5,7))+' 月 '+Number(d.slice(8))+' 日';
-const photoPath=p=>'./photos/'+p.id+'.webp';
+const photoPath=p=>p.trip?window.albumService.travelUrl('photo',p.id):'./photos/'+p.id+'.webp';
 const recoveredSources=new Map();
 const src=p=>recoveredSources.get(p.id)||photoPath(p);
 const retrySrc=p=>photoPath(p)+'?retry='+Date.now();
@@ -133,6 +135,7 @@ async function loadAlbum(){
     return;
   }
   try{await restoreFavorites();}catch{}
+  familyLoaded=true;
   status.hidden=true;
   $('#album').hidden=$('#mast').hidden=$('#dock').hidden=false;
   period=photos.some(p=>p.period===initial)?initial:photos[0]?.period||'';
@@ -401,7 +404,7 @@ function filterPanel(){
   $('#apply').onclick=()=>{
     people=$('#who [aria-pressed=true]').dataset.value;
     layout=$('#mode [aria-pressed=true]').dataset.value;
-    modal.close();navigate(people==='1'?'group':'wall',true);
+    modal.close();navigate('wall',true);
   };
 }
 $('#settings').onclick=filterPanel;
@@ -446,15 +449,19 @@ function go(key){
   window.scrollTo(0,0);
 }
 function navigate(target,keep=false){
-  if(!keep){
-    if(target==='group')people='1';
-    if(target==='wall')people='';
-  }
+  if(!keep&&target==='wall')people='';
   tab=target;
   const url=new URL(location.href);
-  if(tab==='memories')url.searchParams.set('tab','memories');
+  if(tab==='memories'||tab==='travel')url.searchParams.set('tab',tab);
   else url.searchParams.delete('tab');
+  if(tab==='travel')url.searchParams.delete('month');
   if(url.href!==location.href)history.replaceState(null,'',url);
+  if(!familyLoaded&&(tab==='wall'||tab==='saved')){
+    $('#album').hidden=$('#mast').hidden=$('#dock').hidden=true;
+    $('#status').hidden=false;
+    window.scrollTo(0,0);
+    return loadAlbum();
+  }
   render();
   window.scrollTo(0,0);
 }
@@ -465,11 +472,11 @@ $$('[data-tab]').forEach(b=>b.onclick=()=>navigate(b.dataset.tab));
 const videoViewer=$('#videoViewer');
 let videos=[], videoMonths=new Map(), videoPeriod='', posterObserver, videoFrame;
 let videoRequest=0, playingVideo='';
-function openVideo({id,date}){
+function openVideo({id,date,trip}){
   playingVideo=id;
   $('#videoDate').textContent=dateText(date);
   videoViewer.showModal();
-  window.albumService.player(id,$('#videoStage'));
+  window.albumService.player(id,$('#videoStage'),!!trip);
 }
 $('#closeVideo').onclick=()=>videoViewer.close();
 function stopVideo(){
@@ -595,6 +602,104 @@ async function memories(){
     state.append(retry);
   }
 }
+// Keep travel media separate, even when dates coincide with family photos.
+let travelItems=[], travelRequest=0;
+const tripPicker=$('#tripPicker');
+tripPicker.onchange=()=>{
+  const trip=$$('.trip')[Number(tripPicker.value)];
+  if(tripPicker.value&&trip)window.scrollBy(0,trip.getBoundingClientRect().top-$('#mast').getBoundingClientRect().bottom);
+  tripPicker.selectedIndex=0;
+};
+function travelTile(item,stills,index){
+  const video=item.kind==='video';
+  const label=item.trip+'，'+dateText(item.date)+(video?'，播放影片':'，查看照片');
+  const b=button(video?'memory':'tripPhoto','',label,()=>video?openVideo(item):openViewer(stills,index));
+  const img=new Image();
+  img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+  const url=window.albumService.travelUrl('poster',item.id);
+  let attempt=0;
+  img.onerror=()=>{
+    if(!img.isConnected)return;
+    if(attempt<retryDelays.length){
+      setTimeout(()=>{if(img.isConnected)img.src=url+'?retry='+Date.now();},retryDelays[attempt++]);
+    }else{
+      img.remove();
+      if(!video)b.textContent='點開查看';
+    }
+  };
+  b.append(img);
+  if(video){
+    const play=element('span','memoryPlay');
+    play.innerHTML=icon('play');
+    b.append(play);
+  }
+  if(posterObserver){
+    img.dataset.poster=url;
+    posterObserver.observe(img);
+  }else img.src=url;
+  return b;
+}
+function renderTrips(){
+  posterObserver?.disconnect();
+  if(!travelItems.length){
+    $('#travelBar').hidden=true;
+    wall.replaceChildren(element('p','empty','目前沒有旅行照片或影片。'));
+    return;
+  }
+  if('IntersectionObserver' in window){
+    posterObserver=new IntersectionObserver((entries,observer)=>{
+      for(const {target,isIntersecting} of entries){
+        if(!isIntersecting||!target.isConnected)continue;
+        observer.unobserve(target);
+        target.src=target.dataset.poster;
+      }
+    },{rootMargin:'280px 0px'});
+  }
+  const trips=groupBy(travelItems,'trip');
+  const count=travelItems.filter(p=>p.kind==='photo').length;
+  $('#travelCount').textContent=fmt(count)+' 張照片 · '+fmt(travelItems.length-count)+' 部影片';
+  $('#summary').textContent='旅行，'+trips.size+' 趟，'+$('#travelCount').textContent;
+  tripPicker.replaceChildren(new Option('選擇行程',''));
+  $('#travelBar').hidden=false;
+  const sections=[];
+  for(const [title,items] of trips){
+    tripPicker.add(new Option(title,String(sections.length)));
+    const section=element('section','trip');
+    const heading=element('h3','sectionTitle',title);
+    const stills=items.filter(item=>item.kind==='photo');
+    const totals=[];
+    if(stills.length)totals.push(stills.length+' 張');
+    if(items.length>stills.length)totals.push((items.length-stills.length)+' 部');
+    heading.append(element('span','',totals.join(' · ')));
+    const dates=items.map(item=>item.date).sort();
+    const start=dates[0],end=dates.at(-1);
+    const range=start===end?dateText(start):dateText(start)+' 至 '+(start.slice(0,7)===end.slice(0,7)?Number(end.slice(-2))+' 日':dateText(end));
+    const grid=element('div','tripGrid');
+    let i=0;
+    for(const item of items)grid.append(travelTile(item,stills,item.kind==='photo'?i++:0));
+    section.append(heading,element('p','tripDates',range),grid);
+    sections.push(section);
+  }
+  wall.replaceChildren(...sections);
+}
+async function travel(){
+  const request=++travelRequest;
+  const state=element('div','empty','正在載入旅行照片與影片…');
+  state.setAttribute('role','status');
+  wall.replaceChildren(state);
+  try{
+    const {rows}=await window.albumService.loadTravel();
+    if(request!==travelRequest||tab!=='travel')return;
+    travelItems=rows.map(([id,date,kind,trip])=>({id,date,kind,trip}));
+    renderTrips();
+  }catch{
+    if(request!==travelRequest||tab!=='travel')return;
+    state.textContent='暫時無法讀取旅行清單，請檢查網路後再試。';
+    const retry=button('outline','','重新載入旅行',travel);
+    retry.textContent='重新載入';
+    state.append(retry);
+  }
+}
 function savedPhotos(){
   const items=photos.filter(p=>favorites.has(p.id));
   if(!items.length){
@@ -629,9 +734,9 @@ function monthly(direction){
   showCalendar();
   const items=collections.get(period);
   $('#summary').textContent=monthText(period)+'，'+items.length+' 張照片';
-  if(people==='0'){
-    const off=button('clear','close','清除單人篩選',()=>navigate('wall'));
-    off.prepend('單人入鏡');
+  if(people){
+    const off=button('clear','close','清除人物篩選',()=>navigate('wall'));
+    off.prepend(people==='1'?'多人合照':'單人入鏡');
     $('#notice').replaceChildren(off);
     $('#notice').hidden=false;
   }
@@ -658,13 +763,16 @@ function render(direction=0){
   posterObserver?.disconnect();
   videoMonths.clear();
   videos=[];
+  travelItems=[];
+  $('#travelBar').hidden=true;
   $('#videoCalendar').hidden=true;
   const show=calendarView()&&photos.length>0;
-  const title=tab==='saved'?'我的收藏':tab==='memories'?'影片回憶':'家庭相簿';
+  const title=tab==='saved'?'我的收藏':tab==='memories'?'影片回憶':tab==='travel'?'旅行':'家庭相簿';
   $('#yearLabel').hidden=$('#calendar').hidden=$('#settings').hidden=!show;
   $('#pageTitle').hidden=show;
   $('#pageTitle').textContent=show?'':title;
   $('#manageVideos').hidden=tab!=='memories';
+  $('#manageTravel').hidden=tab!=='travel';
   $('#summary').textContent=show?'':title;
   $('#notice').hidden=true;
   $('#paging').replaceChildren();
@@ -676,6 +784,7 @@ function render(direction=0){
   if(show)monthly(direction);
   else if(calendarView())wall.append(element('p','empty','相簿中還沒有照片。'));
   else if(tab==='saved')savedPhotos();
+  else if(tab==='travel')travel();
   else memories();
   coverRotation?.sync();
 }
@@ -707,6 +816,7 @@ function setHeart(button,p){
   button.ariaLabel=(favorites.has(p.id)?'取消收藏':'收藏照片')+' '+dateText(p.date);
 }
 function favorite(p){
+  if(p.trip)return;
   if(favorites.has(p.id))favorites.delete(p.id);else favorites.add(p.id);
   try{localStorage.setItem(storageName,JSON.stringify([...favorites]));}
   catch{message('瀏覽器無法儲存收藏，關閉網頁後將會清除。');}
@@ -723,11 +833,12 @@ function showPhoto(i,force=false){
   const p=viewing[current];
   $('#vdate').textContent=dateText(p.date);
   $('#position').textContent=fmt(current+1)+' / '+fmt(viewing.length);
-  setHeart($('#vheart'),p);
+  $('#vheart').hidden=!!p.trip;
+  if(!p.trip)setHeart($('#vheart'),p);
   $('#prev').hidden=$('#next').hidden=$('#vplay').hidden=viewing.length<2;
   const pending='[data-retry-photo="'+p.id+'"]';
   const url=(force||$(pending))?retrySrc(p):src(p);
-  const stage=$('#stage'),large=image(p,false,dateText(p.date)+' 家庭照片',url);
+  const stage=$('#stage'),large=image(p,false,dateText(p.date)+(p.trip?' 旅行照片':' 家庭照片'),url);
   large.style.objectPosition='center';
   large.fetchPriority='high';
   const loading=document.createElement('span');loading.textContent='正在讀取照片…';
@@ -759,7 +870,8 @@ function showPhoto(i,force=false){
   for(let n=start;n<Math.min(viewing.length,start+9);n++){
     const b=document.createElement('button');b.ariaLabel='顯示第 '+(n+1)+' 張';
     if(n===current)b.setAttribute('aria-current','true');
-    b.append(image(viewing[n],false,'',n===current?url:src(viewing[n])));
+    const thumb=viewing[n].trip?window.albumService.travelUrl('poster',viewing[n].id):src(viewing[n]);
+    b.append(image(viewing[n],false,'',n===current?url:thumb));
     b.onclick=()=>{playing(false);showPhoto(n);};
     strip.append(b);
   }
@@ -790,11 +902,20 @@ viewer.onkeydown=e=>{
 };
 let refreshing=false;
 async function checkRemovals(){
-  if(document.hidden||refreshing||(!photos.length&&!videos.length)||!window.albumService)return;
+  if(document.hidden||refreshing||!window.albumService)return;
+  const items=tab==='travel'?travelItems:[...photos,...videos];
+  if(!items.length)return;
   refreshing=true;
   try{
-    const hidden=new Set(await window.albumService.removedIds([...photos,...videos].map(p=>p.id)));
+    const hidden=new Set(await window.albumService.removedIds(items.map(p=>p.id)));
     if(!hidden.size)return;
+    if(tab==='travel'&&travelItems===items){
+      if(hidden.has(playingVideo))videoViewer.close();
+      if(viewer.open&&viewing.some(p=>hidden.has(p.id)))viewer.close();
+      travelItems=items.filter(p=>!hidden.has(p.id));
+      renderTrips();
+      return;
+    }
     if(photos.some(p=>hidden.has(p.id)))return location.reload();
     if(tab==='memories'&&videos.some(p=>hidden.has(p.id))){
       if(hidden.has(playingVideo))videoViewer.close();
@@ -813,4 +934,9 @@ document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)checkRemovals();
   coverRotation?.sync();
 });
-loadAlbum();
+if(new URLSearchParams(location.search).get('tab')==='travel'){
+  tab='travel';
+  $('#status').hidden=true;
+  $('#album').hidden=$('#mast').hidden=$('#dock').hidden=false;
+  render();
+}else loadAlbum();

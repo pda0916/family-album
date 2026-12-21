@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=9';
+import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=10';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -11,9 +11,11 @@ const header = document.querySelector('header');
 const progressKey = 'family:review:' + location.pathname;
 const types = {
   photos: {name:'照片', unit:'張', key:progressKey},
-  videos: {name:'影片', unit:'部', key:progressKey + ':videos'}
+  videos: {name:'影片', unit:'部', key:progressKey + ':videos'},
+  travel: {name:'旅行影像', unit:'項', key:progressKey + ':travel'}
 };
-let type = new URLSearchParams(location.search).get('type') === 'videos' ? 'videos' : 'photos';
+const requested = new URLSearchParams(location.search).get('type');
+let type = Object.hasOwn(types, requested) ? requested : 'photos';
 let media = types[type];
 let all = [], keys = [], current = '', position = 0;
 let previewItems = [];
@@ -41,6 +43,11 @@ function image(photo, full = false) {
   img.loading = full ? 'eager' : 'lazy';
   img.decoding = 'async';
   img.referrerPolicy = 'no-referrer';
+  if (type === 'travel') {
+    img.onerror = () => img.replaceWith(text('span', '無法載入'));
+    img.src = window.albumService.travelUrl(full ? 'photo' : 'poster', photo.id);
+    return img;
+  }
   if (type === 'videos') {
     img.onerror = () => img.replaceWith(text('span', photo.date.slice(5).replace('-', '/')));
     img.src = window.albumService.videoPoster(photo.id);
@@ -188,7 +195,7 @@ for (const name of Object.keys(types)) {
     type = name;
     media = types[type];
     const url = new URL(location.href);
-    if (type === 'videos') url.searchParams.set('type', type);
+    if (type !== 'photos') url.searchParams.set('type', type);
     else url.searchParams.delete('type');
     history.replaceState(null, '', url);
     refresh();
@@ -210,21 +217,24 @@ async function refresh() {
   $('library').setAttribute('aria-label', '公開相簿的' + media.name);
   $('previous').setAttribute('aria-label', '上一' + media.unit);
   $('next').setAttribute('aria-label', '下一' + media.unit);
-  $('closeViewer').setAttribute('aria-label', type === 'videos' ? '關閉影片' : '關閉大圖');
   for (const name of Object.keys(types)) $(name).setAttribute('aria-pressed', String(name === type));
-  $('logout').disabled = $('photos').disabled = $('videos').disabled = true;
+  for (const id of ['logout', ...Object.keys(types)]) $(id).disabled = true;
   status('正在載入' + media.name + '…');
   try {
     const {rows} = await loadItems(type);
     if (!authenticated) return;
     const unique = new Map();
-    for (const [id, date, seconds] of rows) {
+    for (const [id, date, detail, tripTitle] of rows) {
       if (!/^[0-9a-f]{16}$/i.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         throw new Error('相簿資料格式有誤，請稍後再試。');
       }
-      unique.set(id, {id, date, period:date.slice(0, 7), seconds});
+      const video = type === 'videos' || (type === 'travel' && detail === 'video');
+      const seconds = type === 'videos' ? detail : 0;
+      const trip = type === 'travel' ? tripTitle : '';
+      unique.set(id, {id, date, period:date.slice(0, 7), video, seconds, trip});
     }
-    all = [...unique.values()].sort((a, b) => b.date.localeCompare(a.date));
+    all = [...unique.values()];
+    if (type !== 'travel') all.sort((a, b) => b.date.localeCompare(a.date));
     const ids = media.pending?.selected;
     selected.clear();
     if (Array.isArray(ids)) {
@@ -237,7 +247,7 @@ async function refresh() {
     else status(error.message || '無法讀取' + media.name + '，請稍後再試。', true);
   } finally {
     loading = false;
-    $('logout').disabled = $('photos').disabled = $('videos').disabled = false;
+    for (const id of ['logout', ...Object.keys(types)]) $(id).disabled = false;
   }
 }
 $('retry').onclick = () => authenticated ? refresh() : resume();
@@ -249,15 +259,15 @@ function populate(group) {
   group.ready = true;
   group.items.forEach((photo, i) => {
     const card = $('card').content.cloneNode(true);
-    const label = dateLabel(photo.date) + '，本月第 ' + (i + 1) + ' ' + media.unit;
+    const label = (photo.trip ? photo.trip + '，' : '') + dateLabel(photo.date) + '，本月第 ' + (i + 1) + ' ' + media.unit;
     const pick = card.querySelector('.pick');
     pick.setAttribute('aria-label', '選取 ' + label);
     pick.setAttribute('aria-pressed', String(selected.has(photo.id)));
     pick.onclick = () => toggle(photo);
     const zoom = card.querySelector('.zoom');
     zoom.prepend(image(photo));
-    zoom.setAttribute('aria-label', (type === 'videos' ? '播放 ' : '放大 ') + label);
-    if (type === 'videos') {
+    zoom.setAttribute('aria-label', (photo.video ? '播放 ' : '放大 ') + label);
+    if (photo.video) {
       zoom.querySelector('use').setAttribute('href', '#play');
       const duration = window.albumService.durationLabel(photo.seconds);
       if (duration) {
@@ -320,8 +330,13 @@ function render(anchor) {
     group.ready = false;
     group.items = items;
     group.count.textContent = items.length + ' ' + media.unit;
-    for (const photo of items) photo.tile ??= document.createElement('article');
-    group.sheet.replaceChildren(...items.map(photo => photo.tile));
+    const tiles = [];
+    for (const [i, photo] of items.entries()) {
+      if (photo.trip && photo.trip !== items[i-1]?.trip) tiles.push(text('h3', photo.trip));
+      photo.tile ??= document.createElement('article');
+      tiles.push(photo.tile);
+    }
+    group.sheet.replaceChildren(...tiles);
     if (mounted || !near) populate(group);
   }
   keys = [...months.keys()];
@@ -459,14 +474,16 @@ function preview(index, items = previewItems) {
   previewItems = items;
   position = index;
   const photo = items[index];
-  $('photoDate').textContent = dateLabel(photo.date) + ' · ' + (index + 1) + ' / ' + items.length;
+  $('photoDate').textContent = (photo.trip ? photo.trip + ' · ' : '') + dateLabel(photo.date) + ' · ' + (index + 1) + ' / ' + items.length;
+  $('closeViewer').setAttribute('aria-label', photo.video ? '關閉影片' : '關閉大圖');
   stopPreview();
   $('viewerMessage').textContent = '';
   $('previous').disabled = index === 0;
   $('next').disabled = index === items.length - 1;
   if (!viewer.open) viewer.showModal();
-  if (type === 'videos') window.albumService.player(photo.id, $('stage'));
-  else $('stage').append(image(photo, true));
+  if (!photo.video) $('stage').append(image(photo, true));
+  else if (type === 'travel') window.albumService.player(photo.id, $('stage'), true);
+  else window.albumService.player(photo.id, $('stage'));
   updateSelection();
 }
 $('pickCurrent').onclick = () => toggle(previewItems[position]);
@@ -494,7 +511,7 @@ viewer.onkeydown = e => {
   if (e.key === 'ArrowRight') preview(position+1);
 };
 let start;
-$('stage').ontouchstart = e => start = type === 'photos' && e.touches.length === 1 ? e.touches[0] : null;
+$('stage').ontouchstart = e => start = !previewItems[position]?.video && e.touches.length === 1 ? e.touches[0] : null;
 $('stage').ontouchcancel = () => start = null;
 $('stage').ontouchend = e => {
   if (!start || e.touches.length) return;
@@ -520,6 +537,11 @@ function renderReview() {
     previewButton.setAttribute('aria-haspopup', 'dialog');
     previewButton.setAttribute('aria-label', '預覽已選的第 ' + (index+1) + ' ' + media.unit + media.name);
     previewButton.append(image(photo));
+    if (type === 'travel' && photo.video) {
+      const indicator = $('card').content.querySelector('.indicator').cloneNode(true);
+      indicator.querySelector('use').setAttribute('href', '#play');
+      previewButton.append(indicator);
+    }
     previewButton.onclick = () => preview(index, [...selected.values()]);
     const keep = document.createElement('button');
     keep.type = 'button';

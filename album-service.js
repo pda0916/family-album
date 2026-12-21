@@ -88,12 +88,25 @@
     // The server already filters removals. Also respect this device's last confirmed batch.
     return apply({rows});
   }
+  async function loadTravel() {
+    const {rows} = await request('travel');
+    if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 4 &&
+        aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
+        ['photo','video'].includes(row[2]) && typeof row[3] === 'string' && row[3].trim())) {
+      throw new Error('無法讀取旅行清單，請稍後再試。');
+    }
+    return apply({rows});
+  }
   function videoURL(route, id) {
     if (!aliasPattern.test(id)) throw new Error('無效的影片代號。');
     return api + route + '/' + id;
   }
   const videoPoster = id => videoURL('poster', id);
   const videoOriginal = id => videoURL('original', id);
+  function travelUrl(route, id) {
+    if (!['photo','poster','original'].includes(route)) throw new Error('無效的旅行項目。');
+    return videoURL('travel/' + route, id);
+  }
   function durationLabel(seconds) {
     if (!seconds) return '';
     // The catalogue rounds to seconds. The retained boundary clips were verified to exceed 10s.
@@ -101,6 +114,23 @@
     const low = n => String(n % 60).padStart(2, '0');
     const minutes = Math.floor(seconds / 60);
     return (minutes >= 60 ? Math.floor(minutes / 60) + ':' + low(minutes) : minutes) + ':' + low(seconds);
+  }
+  // One large GoPro MP4 has a short mdat size even though its complete movie
+  // index is intact at the end. Match both boxes before repairing the length
+  // in the playback Blob only. Sample data and byte offsets stay unchanged.
+  async function travelPlaybackBlob(file) {
+    const index = 8127856467;
+    if (file.size !== 8129238129) return file;
+    const box = new DataView(await file.slice(20, 36).arrayBuffer());
+    if (box.getUint32(0) !== 8 || box.getUint32(4) !== 0x66726565 || // free
+        box.getUint32(8) !== 0x6884f824 || box.getUint32(12) !== 0x6d646174) return file;
+    const tail = new DataView(await file.slice(index, index + 16).arrayBuffer());
+    if (tail.getUint32(0) !== file.size - index || tail.getUint32(4) !== 0x6d6f6f76 || // moov
+        tail.getUint32(12) !== 0x6d766864) return file; // mvhd
+    box.setUint32(0, 1);
+    box.setUint32(4, 0x6d646174); // mdat, extended size
+    box.setBigUint64(8, BigInt(index - 20));
+    return new Blob([file.slice(0, 20), box, file.slice(36)], {type:file.type});
   }
   // An object URL is created only for a complete original. The native player
   // cannot start a second network request or play an incomplete download.
@@ -110,7 +140,7 @@
     players.delete(stage);
     stage.replaceChildren();
   }
-  function player(id, stage) {
+  function player(id, stage, travel = false) {
     stopPlayer(stage);
     const xhr = new XMLHttpRequest();
     const panel = document.createElement('div');
@@ -152,7 +182,7 @@
     }
     function failed() {
       if (closed) return;
-      action('原畫質影片緩衝失敗，請檢查網路或可用空間。', '重試', () => player(id, stage));
+      action('原畫質影片緩衝失敗，請檢查網路或可用空間。', '重試', () => player(id, stage, travel));
     }
     function watchDownload() {
       // Limit inactivity, not total time. Large originals can take many minutes.
@@ -216,7 +246,7 @@
       video.src = url;
     }
 
-    xhr.open('GET', videoOriginal(id));
+    xhr.open('GET', travel ? travelUrl('original', id) : videoOriginal(id));
     xhr.responseType = 'blob';
     xhr.onprogress = event => {
       watchDownload();
@@ -231,8 +261,9 @@
       }
     };
     xhr.onerror = failed;
-    xhr.onload = event => {
+    xhr.onload = async event => {
       if (closed) return;
+      clearTimeout(timer);
       const blob = xhr.response;
       const size = Number(xhr.getResponseHeader('Content-Length')) || event.total;
       if (xhr.status !== 200 || !blob?.size || (size && size !== blob.size) ||
@@ -240,10 +271,11 @@
         failed();
         return;
       }
-      prepare(blob);
+      const playback = travel ? await travelPlaybackBlob(blob).catch(() => blob) : blob;
+      if (!closed) prepare(playback);
     };
     watchDownload();
     xhr.send();
   }
-  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,durationLabel,player,stopPlayer};
+  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,durationLabel,player,stopPlayer};
 })();
