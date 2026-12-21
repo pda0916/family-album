@@ -36,11 +36,16 @@ jobs:
             exit 0
           fi
           echo "publish=yes" >> "$GITHUB_OUTPUT"
+      - name: Install thumbnail dependency
+        if: steps.check.outputs.publish == 'yes'
+        run: |
+          python -m venv "$RUNNER_TEMP/album-venv"
+          "$RUNNER_TEMP/album-venv/bin/python" -m pip install --only-binary=:all: Pillow==13.0.0
       - name: Verify and assemble the public photo selection
         if: steps.check.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/assemble.py
+        run: '"$RUNNER_TEMP/album-venv/bin/python" tools/assemble.py'
       - uses: actions/upload-pages-artifact@v4
         if: steps.check.outputs.publish == 'yes'
         with:

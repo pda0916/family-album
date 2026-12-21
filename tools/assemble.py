@@ -9,6 +9,9 @@ import re
 import shutil
 import subprocess
 import zipfile
+
+from PIL import Image, ImageOps
+
 from selection import filter_index, visible
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +30,13 @@ def download(line):
     if hashlib.sha256(raw).hexdigest() != checksum:
         raise ValueError(f"Integrity check failed for {name}")
     return raw
+
+
+def thumbnail(source):
+    with Image.open(source, formats=["WEBP"]) as photo:
+        tile = ImageOps.fit(photo, (200, 200), method=Image.Resampling.BICUBIC)
+        tile.info.clear()
+        tile.save(source.parent.parent / "thumbs" / source.name, "WEBP", quality=75, method=3)
 
 
 def main():
@@ -62,7 +72,11 @@ def main():
             or any("photos/" + r[0] + ".webp" not in expected for r in index["features"])
             or len(expected) != len(index["rows"]) or any(r[2] for r in index["rows"])):
         raise ValueError("Photo selection and package contents do not match")
-    print(f"Verified {len(expected)} photographs.")
+    # Derive thumbnails only from the verified, post-exclusion set. Never reuse old tiles.
+    (folder / "thumbs").mkdir()
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(thumbnail, (folder / name for name in expected)))
+    print(f"Verified {len(expected)} photographs and generated matching thumbnails.")
 
 
 if __name__ == "__main__":

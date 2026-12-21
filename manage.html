@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#ffffff">
   <title>管理照片｜家的時光</title>
   <link rel="icon" href="https://pda0916.github.io/family-album/logo.svg?v=4">
-  <link rel="stylesheet" href="manage.css?v=1">
-  <script type="module" src="manage.js?v=1"></script>
+  <link rel="stylesheet" href="manage.css?v=2">
+  <script type="module" src="manage.js?v=2"></script>
 </head>
 <body>
   <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -24,7 +24,7 @@
   <header>
     <div class="bar wrap">
       <a href="https://pda0916.github.io/family-album/"><svg aria-hidden="true"><use href="#arrow"/></svg>回相簿</a>
-      <h1>管理照片</h1>
+      <h1>管理照片<span id="total" hidden></span></h1>
       <button id="logout" hidden>登出</button>
     </div>
     <section id="calendar" class="wrap" aria-label="選擇月份" hidden>
@@ -56,21 +56,14 @@
       <button id="retry" class="subtle" hidden>重新載入</button>
     </div>
     <section id="library" class="wrap" aria-label="公開相簿的照片" hidden>
-      <div class="hint">
-        <strong id="total" aria-live="polite"></strong>
-        <span>點照片選取，點放大鏡看大圖</span>
-      </div>
-      <div id="result" role="status" hidden></div>
       <div id="grid"></div>
     </section>
   </main>
   <template id="card">
-    <article>
       <button class="pick" aria-pressed="false">
         <span class="mark"><svg aria-hidden="true"><use href="#tick"/></svg></span>
       </button>
       <button class="zoom"><svg aria-hidden="true"><use href="#lens"/></svg></button>
-    </article>
   </template>
   <div id="actions" hidden>
     <button id="clear">清空選取</button>

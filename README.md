@@ -5,7 +5,7 @@
 ## 公開範圍
 
 - 所有訪客都能查看、下載和轉傳已發布的照片及拍攝日期。頁面請搜尋引擎不要收錄，這項設定無法限制訪問。
-- 網站只從本站的 `photos/` 讀取入選照片的 WebP 副本及 `album.json`。原始分享網址、檔名、原尺寸檔案和 EXIF 未包含在網站中。副本可能拍到姓名、地點等畫面資訊。
+- 網站從本站的 `photos/` 讀取入選照片的 WebP 副本及 `album.json`。管理頁另用 `thumbs/` 的小圖。原始分享網址、檔名、原尺寸檔案和 EXIF 未包含在網站中。副本可能拍到姓名、地點等畫面資訊。
 - 收藏留在自己的瀏覽器，沒有跨裝置同步。
 - 移除網站上的照片無法收回訪客已下載的內容。先前已取得原始 pCloud 分享連結的人仍可依原分享設定存取資料夾。
 
@@ -23,7 +23,9 @@
 
 ## 從公開相簿移除照片
 
-在相簿頁點右上角的篩選圖示，選「管理照片」，或直接開啟[管理頁](https://pda0916.github.io/family-album/manage.html)。輸入管理密碼後可跨月份勾選，點放大鏡確認照片。每次最多移除 50 張，確認前可取消選取。使用完畢請登出。管理登入有效期為 20 分鐘。
+在相簿頁點右上角的篩選圖示，選「管理照片」，或直接開啟[管理頁](https://pda0916.github.io/family-album/manage.html)。輸入管理密碼後，可一路向下瀏覽所有月份，也能從上方直接跳到指定年月。點縮圖即可跨月勾選，點放大鏡可以查看大圖。每次最多選取 50 張，按「檢查並移除」核對，再按「確認移除」。移除後可以接著選下一批。
+
+瀏覽或移除時會自動延長登入，閒置約一小時後需再次登入。同一分頁重新整理時會向伺服器驗證登入，並恢復瀏覽位置與尚未送出的勾選。使用完畢請按「登出」，清除該分頁的登入和整理進度，尤其是在共用裝置上。
 
 確認後，所有訪客重新整理相簿就會讀取最新的移除清單。已開啟的相簿會在回到前景時及每分鐘檢查。GitHub Actions 每 15 分鐘排程檢查一次，偵測到新增移除項目時會重新發布。排程可能延遲，完成前舊的直接圖片網址仍可能開啟。可在 GitHub Actions 手動啟動「Publish family album」加快更新。
 
@@ -48,6 +50,6 @@ python tools/sync.py --cache ..\private-cache
 
 網站程式碼放在 main，照片包存在本專案的 GitHub Release 草稿，與 Git 版本歷史分開。請保留正在使用的草稿，避免下一次部署缺少檔案。更新照片時將新的公開成品打包為 ZIP，內含 `photos/album.json` 和 `photos/<16 位代號>.webp`，可分成多個名稱為 `web-00.zip`、`web-01.zip` 的檔案，每張照片只放一次。上傳為新的 Release 草稿，並更新 `media.tsv`，每行依序放 GitHub 資產 ID、ZIP 檔名、SHA-256，以空白隔開。
 
-推送到 main 後由 [GitHub Pages 工作流程](.github/workflows/pages.yml) 下載並核對每個照片包，只部署網頁與列在索引內的相片。發布後請以普通網址測試。若要在本機檢查部署內容，將 `LOCAL_PACKAGES` 指向照片包目錄，在尚未建立 `_site` 的專案執行 `python tools/assemble.py`，再使用 `python -m http.server 8080 --bind 127.0.0.1 --directory _site` 預覽。
+推送到 main 後由 [GitHub Pages 工作流程](.github/workflows/pages.yml) 下載並核對每個照片包。通過排除清單和索引檢查的照片才會產生 200 × 200 的 WebP 縮圖。發布後請以普通網址測試。若要在本機檢查部署內容，請先安裝上述依賴套件中的 Pillow，將 `LOCAL_PACKAGES` 指向照片包目錄，在尚未建立 `_site` 的專案執行 `python tools/assemble.py`，再使用 `python -m http.server 8080 --bind 127.0.0.1 --directory _site` 預覽。
 
 標題使用[霞鶩文楷 TC](https://github.com/lxgw/LxgwWenkaiTC) 的精簡字元集，授權見 [OFL.txt](OFL.txt)。
