@@ -5,7 +5,6 @@ const paths = {
   photos:'<rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m5 19 5-5 3 3 4-5 4 4"/>',
   heart:'<path d="M20.8 5.7a5.5 5.5 0 0 0-7.9 0l-.9 1-.9-1a5.5 5.5 0 0 0-7.9 7.7L12 22l8.8-8.6a5.5 5.5 0 0 0 0-7.7Z"/>',
   book:'<path d="M4 19V5a2 2 0 0 1 2-2h13v14H6a2 2 0 1 0 0 4h13v-4M9 3v14m4-10h3"/>',
-  lock:'<rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 15v2"/>',
   share:'<path d="M8 5.5 12 2l4 3.5M12 3v12M7 9H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.5m3.5 0h.5m3.5 0h.5M8 17.5h.5m3.5 0h.5"/>',
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M16 5a3.5 3.5 0 0 1 0 6.5m2.5 3a4.8 4.8 0 0 1 3 4.5v1"/>',
@@ -17,23 +16,23 @@ const paths = {
   pause:'<path d="M8 5v14m8-14v14" stroke-width="4"/>',
   left:'<path d="m15 5-7 7 7 7"/>',right:'<path d="m9 5 7 7-7 7"/>',
   down:'<path d="m6 9 6 6 6-6"/>',up:'<path d="m6 15 6-6 6 6"/>',
-  arrow:'<path d="M4 12h16m-7-7 7 7-7 7"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',
   link:'<path d="m10 14 4-4m-6.5 1L5 13.5a4 4 0 0 0 5.5 5.5l3-3m-2-8 2-2.5a4 4 0 0 1 6 5.5l-2 2"/>',
-  info:'<circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/>'
 };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+paths[name]+'</svg>';
 $$('[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon));
 const base = location.origin + location.pathname;
 const modal = $('#modal'), viewer = $('#viewer');
-let token='',code='',photos=[],features=[],favorites=new Set(), storageName='';
+const storageName='family-wall:'+new URL('./',base).pathname;
+let photos=[],features=[],favorites=new Set();
 let tab='wall', byDay=true, heroIndex=0, groups=[], rendered=0, filtered=[];
 let toastTimer, viewing=[], current=0, interval, changed=false;
 const fmt=n=>n.toLocaleString('zh-TW');
 const dateText=d=>d.slice(0,4)+' 年 '+Number(d.slice(5,7))+' 月 '+Number(d.slice(8))+' 日';
-const src=(photo,size)=>'https://api.pcloud.com/getpubthumb?code='+encodeURIComponent(code)+'&fileid='+photo.id+'&size='+size+'x'+size+'&crop=0&type=jpg';
+const src=p=>'./photos/'+p.id+'.webp';
 const position=p=>p.x+'% '+Math.max(0,Math.min(100,Math.round(p.y*1.35-14)))+'%';
 function dialog(title,content) {
-  $('#dialogBody').innerHTML='<h2>'+title+'</h2>'+content;
+  $('#dialogBody').innerHTML='<h2 id="shareTitle">'+title+'</h2>'+content;
   modal.showModal();
 }
 $('.close').onclick=()=>modal.close();
@@ -43,7 +42,6 @@ modal.onclick=e=>{
   const b=modal.getBoundingClientRect();
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom) modal.close();
 };
-$('#help').onclick=()=>dialog('如何開啟相簿','<p>請家人從已開啟的相簿按「分享相簿」，再把完整連結傳給你。點開連結即可看照片，也可以在這裡貼上。</p><p>如果只看到插畫，請確認網址包含 #k= 和後面完整的一串字元。原始 pCloud 網址無法在這裡開啟。</p>');
 function message(text) {
   clearTimeout(toastTimer);
   $('#toast').textContent=text;
@@ -51,80 +49,79 @@ function message(text) {
   toastTimer=setTimeout(()=>$('#toast').hidden=true,2800);
 }
 $('#share').onclick=()=>{
-  dialog('分享家庭相簿','<p>完整連結就是鑰匙。收到的人可以看相簿，也可能取得整個 pCloud 分享資料夾，包含未入選的照片和影片。</p><p>只傳給你信任、可以看完整資料夾的家人。</p><div class="field">'+icon('link')+'<input readonly aria-label="專屬連結" id="shareURL"></div><button class="solid" id="copy">'+icon('link')+'複製專屬連結</button>');
+  dialog('分享家庭相簿','<p>任何人都能透過這個網址瀏覽相簿。</p><div class="field">'+icon('link')+'<input readonly aria-label="公開網址" id="shareURL"></div><button class="solid" id="copy">'+icon('link')+'複製網址</button>');
   const field=$('#shareURL');
-  field.value=base+'#k='+token;
+  field.value=base;
   field.onclick=()=>field.select();
   $('#copy').onclick=async()=>{
-    try {await navigator.clipboard.writeText(field.value);modal.close();message('已複製專屬連結');}
+    try {await navigator.clipboard.writeText(field.value);modal.close();message('已複製相簿網址');}
     catch {field.select();$('#copy').textContent='請手動複製選取的網址';}
   };
 };
-$('#lock').onclick=()=>{
-  dialog('鎖定相簿','<p>請先保留專屬連結。鎖定後要用完整連結才能再開啟。</p><button id="lockNow" class="solid">鎖定相簿</button>');
-  $('#lockNow').onclick=()=>{history.replaceState(null,'',location.pathname);location.reload();};
-};
-function gate(error='') {
-  $('#gate').hidden=false; $('#help').hidden=false;
-  $('#status').hidden=true; $('#error').textContent=error;
+function clearFragment(){
+  if(location.hash)history.replaceState(null,'',location.pathname+location.search);
 }
-function readKey(s) {
-  const v=s.trim();
-  if(/^[A-Za-z0-9_-]{43}$/.test(v)) return v;
-  return v.match(/#k=([A-Za-z0-9_-]{43})$/)?.[1];
+clearFragment();
+window.addEventListener('hashchange',clearFragment);
+
+async function restoreFavorites(){
+  const saved=localStorage.getItem(storageName);
+  if(saved!==null){favorites=new Set(JSON.parse(saved));return;}
+  // Carry forward this album's old local selections without sending them anywhere.
+  const ids=new Set(photos.map(photo=>photo.id));
+  const encoder=new TextEncoder();
+  for(const key of Object.keys(localStorage)){
+    if(!/^family-wall-\d+-\d+-\d+$/.test(key))continue;
+    const old=JSON.parse(localStorage.getItem(key)||'[]');
+    if(!Array.isArray(old))continue;
+    for(const id of old){
+      if(!/^\d+$/.test(id))continue;
+      const bytes=await crypto.subtle.digest('SHA-256',encoder.encode('family-photo-v1-'+id));
+      const name=Array.from(new Uint8Array(bytes,0,8),n=>n.toString(16).padStart(2,'0')).join('');
+      if(ids.has(name))favorites.add(name);
+    }
+  }
+  localStorage.setItem(storageName,JSON.stringify([...favorites]));
 }
-async function unlock(raw) {
-  const k=readKey(raw);
-  if(!k) return gate('請貼上完整的相簿專屬連結。');
-  if(!crypto.subtle) return gate('請用支援 HTTPS 的瀏覽器開啟相簿。');
-  const btn=$('#entry button');
-  btn.disabled=true; $('#error').textContent='';
-  let index;
+
+async function loadAlbum(){
+  const status=$('#status');
+  status.textContent='正在翻開相簿…';
   try {
-    const response=await fetch('album.bin',{credentials:'omit',cache:'no-cache'});
+    const response=await fetch('./photos/album.json',{credentials:'omit',cache:'no-cache'});
     if(!response.ok) throw Error();
-    index=new Uint8Array(await response.arrayBuffer());
-  } catch {btn.disabled=false;return gate('相簿暫時無法載入，請檢查網路後重試。');}
-  try {
-    const bytes=Uint8Array.from(atob(k.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
-    const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt']);
-    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:index.slice(0,12)},key,index.slice(12));
-    const data=JSON.parse(new TextDecoder().decode(plain));
-    if(!/^[a-zA-Z0-9_-]+$/.test(data.code)) throw Error();
-    code=data.code;token=k;
-    photos=data.rows.map(([id,date,time,multi,x,y,rank])=>({id,date,time,multi,x,y,rank,year:date.slice(0,4)}));
-    features=data.features.map(([id,title,y,x])=>({p:photos.find(p=>p.id===id),title,y,x})).filter(f=>f.p);
+    const data=await response.json();
+    photos=data.rows.map(([id,date,,multi,x,y,rank])=>{
+      if(!/^[0-9a-f]{16}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error();
+      return {id,date,multi,x,y,rank,year:date.slice(0,4)};
+    });
+    if(!photos.length){status.textContent='相簿中還沒有照片。';return;}
+    features=(data.features||[]).map(([id,title,y,x])=>({p:photos.find(p=>p.id===id),title,y,x})).filter(f=>f.p);
     if(!features.length) features=photos.slice(0,5).map(p=>({p,title:'家的時光',x:p.x,y:p.y}));
-    const signature=await crypto.subtle.digest('SHA-256',bytes);
-    storageName='family-wall-'+new Uint32Array(signature).slice(0,3).join('-');
-    try{favorites=new Set(JSON.parse(localStorage.getItem(storageName)||'[]'));}catch{}
-  } catch {return gate('連結不正確或已更換，請向家人索取最新連結。');}
-  finally {btn.disabled=false;$('#invite').value='';}
-  $('#gate').hidden=$('#help').hidden=$('#status').hidden=true;
+  } catch {
+    status.innerHTML='無法載入相簿，請檢查網路後重試。<button class="outline">重新載入</button>';
+    status.querySelector('button').onclick=loadAlbum;
+    return;
+  }
+  try{await restoreFavorites();}catch{}
+  status.hidden=true;
   $('#album').hidden=$('nav').hidden=$('#tools').hidden=false;
   $('#year').replaceChildren(new Option('所有年份',''),...[...new Set(photos.map(p=>p.year))].map(y=>new Option(y+' 年',y)));
   showHero(0);render();
 }
-$('#entry').onsubmit=e=>{e.preventDefault();unlock($('#invite').value);};
-function openFragment(){
-  const h=location.hash;
-  if(h) history.replaceState(null,'',location.pathname);
-  if(h) unlock(h); else gate();
-}
-window.addEventListener('hashchange',()=>{if(location.hash)location.reload();});
-$('.brand').onclick=e=>{e.preventDefault();if(token)navigate('wall');};
-function image(p,size,lazy=true,alt='') {
+$('.brand').onclick=e=>{if(photos.length){e.preventDefault();navigate('wall');}};
+function image(p,lazy=true,alt='') {
   const img=new Image();
   img.alt=alt;img.decoding='async';img.referrerPolicy='no-referrer';
   img.loading=lazy?'lazy':'eager';
   img.style.objectPosition=position(p);
-  img.src=src(p,size);
+  img.src=src(p);
   return img;
 }
 function showHero(n){
   heroIndex=(n+features.length)%features.length;
   const f=features[heroIndex];
-  const banner=$('#banner'),img=image(f.p,1600,false,f.title);
+  const banner=$('#banner'),img=image(f.p,false,f.title);
   img.fetchPriority='high';
   img.style.objectPosition=f.x+'% '+f.y+'%';
   img.onerror=()=>{if(img.isConnected){img.remove();$('#when').textContent='暫時無法讀取照片，點選背景重試';}};
@@ -208,7 +205,7 @@ function append(){
     const b=document.createElement('button');b.className='photo';
     const date=years?p.year+' 年':p.date.replaceAll('-','.');
     b.ariaLabel=years?'瀏覽 '+date:dateText(p.date)+'，'+(byDay?g.items.length+' 張照片':'第 '+(num+1)+' 張照片');
-    const img=image(p,years?900:byDay?640:480);
+    const img=image(p);
     img.onerror=()=>{
       img.remove();
       const note=document.createElement('div');
@@ -263,7 +260,7 @@ function showPhoto(i){
   $('#position').textContent=fmt(current+1)+' / '+fmt(viewing.length);
   setHeart($('#vheart'),p);
   $('#prev').hidden=$('#next').hidden=$('#vplay').hidden=viewing.length<2;
-  const stage=$('#stage'),large=image(p,1920,false,dateText(p.date)+' 家庭照片');
+  const stage=$('#stage'),large=image(p,false,dateText(p.date)+' 家庭照片');
   large.style.objectPosition='center';
   large.fetchPriority='high';
   const loading=document.createElement('span');loading.textContent='正在讀取照片…';
@@ -272,7 +269,7 @@ function showPhoto(i){
   large.onerror=()=>{
     if(!large.isConnected)return;
     large.remove();playing(false);
-    loading.innerHTML='這張照片目前無法讀取，請確認網路和 pCloud 分享狀態。<button class="outline">重新載入</button>';
+    loading.innerHTML='這張照片目前無法讀取，請稍後再試。<button class="outline">重新載入</button>';
     loading.querySelector('button').onclick=()=>showPhoto(current);
   };
   const start=Math.max(0,Math.min(viewing.length-9,current-4));
@@ -280,7 +277,7 @@ function showPhoto(i){
   for(let n=start;n<Math.min(viewing.length,start+9);n++){
     const b=document.createElement('button');b.ariaLabel='顯示第 '+(n+1)+' 張';
     if(n===current)b.setAttribute('aria-current','true');
-    b.append(image(viewing[n],160,false));
+    b.append(image(viewing[n],false));
     b.onclick=()=>{playing(false);showPhoto(n);};
     strip.append(b);
   }
@@ -309,4 +306,4 @@ viewer.onkeydown=e=>{
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();move(e.key==='ArrowRight'?1:-1);}
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&interval)playing(false);});
-openFragment();
+loadAlbum();

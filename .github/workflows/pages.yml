@@ -1,0 +1,44 @@
+name: Publish family album
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: family-pages
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      # Access to unpublished release assets is restricted to repository writers.
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify and assemble the public photo selection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/assemble.py
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+          retention-days: 1
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

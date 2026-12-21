@@ -29,3 +29,7 @@ private/
 *.url
 .DS_Store
 Thumbs.db
+_site/
+photos/
+*.zip
+album.bin

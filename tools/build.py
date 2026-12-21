@@ -1,19 +1,23 @@
-"""Build the private album index from the local detector cache."""
+"""Export selected public WebP photos and a dated index from a local detector cache."""
 import argparse
 import base64
 from collections import Counter
 import datetime as dt
 import json
-import os
+import hashlib
+import io
+import shutil
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import re
-import secrets
 import sys
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import requests
+from PIL import Image
 from sync import input_url, safe_cache, stamp, save
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def images(branch):
@@ -67,17 +71,92 @@ def choose(item, detections):
     return int(max(len(f), len(b)) >= 2), x, y, round(score*10)
 
 
-def private_key(cache):
-    path = cache / "album.key"
-    if not path.exists():
-        if (ROOT / "album.bin").exists():
-            sys.exit("此專案已有相簿。請先將原相簿專屬連結中 #k= 後的 43 個字元存入快取的 album.key。")
-        path.write_text(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="),
-                        encoding="ascii")
-    key = path.read_text(encoding="ascii").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", key):
-        sys.exit("album.key 格式不符。")
-    return key
+def fetch_batch(code, batch, size, files):
+    pending = set(batch)
+    for attempt in range(4):
+        params = dict(code=code, fileids=",".join(sorted(pending)), crop=0,
+                      size=f"{size}x{size}", type="jpg")
+        try:
+            with requests.get("https://api.pcloud.com/getpubthumbs", params=params,
+                              timeout=(10, 75), stream=True, allow_redirects=False) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines(chunk_size=98304):
+                    parts = line.split(b"|")
+                    if len(parts) < 4 or parts[1] != b"0":
+                        continue
+                    k = parts[0].decode("ascii")
+                    if k not in pending:
+                        continue
+                    try:
+                        raw = base64.b64decode(parts[3].split(b",", 1)[-1], validate=True)
+                        with Image.open(io.BytesIO(raw)) as src:
+                            if max(src.size) > size:
+                                continue
+                            photo = src.convert("RGB")
+                            photo.info.clear()
+                            tmp = files[k].with_suffix(".part")
+                            photo.save(tmp, "WEBP", quality=85 if size == 1600 else 78,
+                                       method=2, exif=b"", icc_profile=None)
+                            tmp.replace(files[k])
+                        pending.remove(k)
+                    except (OSError, ValueError, Image.DecompressionBombError):
+                        continue
+        except requests.RequestException:
+            pass
+        if not pending:
+            return len(batch)
+        if attempt < 3:
+            time.sleep(3 * (attempt + 1))
+    sys.exit("部分照片未下載成功，請重試。請勿發布未完成的相簿。")
+
+
+def export(cache, code, rows, features, hashes):
+    ids = [r[0] for r in rows]
+    names = {k: hashlib.sha256(("family-photo-v1-" + k).encode()).hexdigest()[:16] for k in ids}
+    if len(set(names.values())) != len(ids):
+        sys.exit("照片代號重複，已停止匯出。")
+    data = dict(rows=[[names[k], date, "", m, x, y, rank] for k, date, _, m, x, y, rank in rows],
+                features=[[names[k], title, y, x] for k, title, y, x in features])
+    featured = {f[0] for f in features}
+    public, store = cache / "public", cache / "webp-v1"
+    dest = public / "photos"
+    for folder in (public, store, dest):
+        if folder.resolve() != folder or (folder / ".git").exists():
+            sys.exit("請使用專案外的獨立目錄，且不要用符號連結。")
+    public.mkdir(exist_ok=True)
+    store.mkdir(exist_ok=True)
+    # Private cache keys include the source revision and preview size.
+    files, jobs = {}, []
+    for size, batch_size in ((1600, 1), (1120, 12)):
+        missing = []
+        for k in ids:
+            if (size == 1600) != (k in featured):
+                continue
+            path = store / f"{names[k]}-{hashes[k]}-{size}.webp"
+            if path.is_symlink() or path.with_suffix(".part").is_symlink():
+                sys.exit("快取檔案不可使用符號連結。")
+            files[k] = path
+            if not path.is_file() or not path.stat().st_size:
+                missing.append(k)
+        jobs.extend((missing[i:i+batch_size], size) for i in range(0, len(missing), batch_size))
+    done = len(ids) - sum(len(batch) for batch, _ in jobs)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        tasks = [pool.submit(fetch_batch, code, batch, size, files) for batch, size in jobs]
+        for i, task in enumerate(as_completed(tasks), 1):
+            done += task.result()
+            if i % 10 == 0 or i == len(tasks):
+                print(f"照片已備妥 {done}/{len(ids)}", flush=True)
+    # Only the new selection enters public/photos. Previous exports remain private.
+    with tempfile.TemporaryDirectory(dir=cache, prefix="staging-") as folder:
+        fresh = Path(folder) / "photos"
+        fresh.mkdir()
+        for k in ids:
+            shutil.copyfile(files[k], fresh / (names[k] + ".webp"))
+        save(fresh / "album.json", data)
+        if dest.exists():
+            backup = Path(tempfile.mkdtemp(dir=cache, prefix="previous-")) / "photos"
+            dest.rename(backup)
+        fresh.rename(dest)
 
 
 def main():
@@ -92,10 +171,13 @@ def main():
         result[row["file"]] = row
     manual = cache / "curation.json"
     settings = json.loads(manual.read_text(encoding="utf8")) if manual.exists() else {}
-    exclude = set(settings.get("exclude", []))
+    exclude = set(map(str, settings.get("exclude", [])))
     picks = set(settings.get("picks", []))
-    rows, report = [], Counter()
+    rows, report, hashes = [], Counter(), {}
     for id_,date,time,item in images(meta):
+        if not re.fullmatch(r"[0-9]+", id_):
+            sys.exit("無效的照片代號。")
+        hashes[id_] = int(item["hash"])
         d = result.get(id_+".jpg",{})
         if "error" in d or d.get("stamp") != stamp(cache/"thumbs",id_):
             sys.exit("偵測資料不完整或版本不符。請先同步。")
@@ -108,38 +190,17 @@ def main():
             multi,x,y,rank = chosen
             rows.append([id_,date,time,multi,x,y,255 if id_ in picks else rank])
             report["selected"] += 1
-    if not rows:
-        sys.exit("找不到符合條件的照片。")
     rows.sort(key=lambda r:(r[1],r[2],r[0]),reverse=True)
     ids = {r[0] for r in rows}
     features = [s for s in settings.get("features",[]) if s[0] in ids]
-    payload = json.dumps({"code":code,"rows":rows,"features":features},
-                         ensure_ascii=False,separators=(",",":")).encode()
-    key = private_key(cache)
-    aes = AESGCM(base64.urlsafe_b64decode(key+"="))
-    path = ROOT/"album.bin"
-    if path.is_file():
-        old = path.read_bytes()
-        try:
-            prev = aes.decrypt(old[:12],old[12:],None)
-        except Exception:
-            sys.exit("無法用這把金鑰開啟原相簿，已保留原檔。")
-    else:
-        prev = None
-    if prev != payload:
-        iv = secrets.token_bytes(12)
-        data = iv + aes.encrypt(iv,payload,None)
-        assert aes.decrypt(iv,data[12:],None) == payload
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(path)
+    export(cache, code, rows, features, hashes)
     report["days"] = len({r[1] for r in rows})
     report["group"] = sum(r[3] for r in rows)
     report["years"] = dict(Counter(r[1][:4] for r in rows))
     report["features"] = len(features)
     save(cache/"summary.json",dict(report))
     print(json.dumps(dict(report)))
-    print("相簿金鑰已存於快取資料夾的 album.key，請妥善保管。")
+    print("已產生可公開的 public/photos。請勿上傳快取目錄中的其他檔案。")
 
 
 if __name__ == "__main__":
