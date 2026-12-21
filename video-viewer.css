@@ -5,15 +5,19 @@
 }
 .filmFrame>:first-child :is(h2,strong){min-width:0;line-height:1.35;text-wrap:balance}
 .filmFrame video::-webkit-media-controls-fullscreen-button{display:none}
-.videoQuality{
-  position:absolute;z-index:3;bottom:calc(76px + env(safe-area-inset-bottom));
-  right:max(12px,env(safe-area-inset-right));
-  color:white;background:#17151bdd;border:1px solid #ffffff66;border-radius:999px;box-shadow:0 1px 6px #0004;
-  font-size:14px;font-weight:650;min-height:44px;padding:0 14px;white-space:nowrap
+.videoBuffer{
+  position:absolute;inset:0;z-index:1;display:grid;place-content:center;justify-items:center;
+  gap:14px;padding:16px;text-align:center;background:#101013;color:white;
+  font-size:17px;font-weight:600;line-height:1.5;text-wrap:balance
 }
-.videoQuality:focus-visible{outline:3px solid #ff81a5;outline-offset:2px}
+.videoBuffer progress{width:min(66vw,290px);max-width:100%;height:10px;accent-color:#f77ca0}
+.bufferDetail{color:#d7d2d6;font-size:14px;font-weight:400;font-variant-numeric:tabular-nums}
+.videoBuffer :is(button,a){
+  min-height:46px;padding:8px 22px;border-radius:24px;color:#30101b;background:#ffacc2;font-size:16px
+}
+.videoBuffer :is(button,a):focus-visible{outline:3px solid white;outline-offset:4px}
 @media(max-height:430px){
   .filmFrame>.vbar{padding-block:calc(4px + env(safe-area-inset-top)) 4px}
   .filmFrame>.viewerBar{padding-block:4px}
-  .filmFrame .videoQuality{top:calc(10px + env(safe-area-inset-top));bottom:auto}
+  .videoBuffer{gap:8px;padding-block:4px}
 }

@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=8';
+import {login, loadItems, removeItems, logout, hasSession, renew} from './manage-api.js?v=9';
 
 const $ = id => document.getElementById(id);
 const limit = 50;
@@ -451,29 +451,7 @@ $('clear').onclick = () => {
 };
 
 function stopPreview() {
-  for (const video of $('stage').querySelectorAll('video')) {
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-  }
-  $('stage').replaceChildren();
-}
-
-function playVideo(photo) {
-  const video = window.albumService.player(photo.id, $('stage'), quality => {
-    if (!viewer.open) return;
-    if (quality === 'low') {
-      $('viewerMessage').textContent = '低畫質影片暫時無法播放，請關閉後再試。';
-      return;
-    }
-    const link = text('a', '開啟原始影片');
-    link.href = window.albumService.videoOriginal(photo.id);
-    link.target = '_blank';
-    link.rel = 'noreferrer noopener';
-    $('viewerMessage').replaceChildren('此裝置無法播放或連線中斷。', link);
-  }, {review: true, seconds: photo.seconds});
-  $('stage').prepend(video);
-  if (video.src) video.play().catch(() => {});
+  window.albumService.stopPlayer($('stage'));
 }
 
 function preview(index, items = previewItems) {
@@ -487,7 +465,7 @@ function preview(index, items = previewItems) {
   $('previous').disabled = index === 0;
   $('next').disabled = index === items.length - 1;
   if (!viewer.open) viewer.showModal();
-  if (type === 'videos') playVideo(photo);
+  if (type === 'videos') window.albumService.player(photo.id, $('stage'));
   else $('stage').append(image(photo, true));
   updateSelection();
 }

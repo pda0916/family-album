@@ -468,30 +468,20 @@ let videoRequest=0, playingVideo='';
 function openVideo({id,date}){
   playingVideo=id;
   $('#videoDate').textContent=dateText(date);
-  $('#videoMessage').hidden=true;
-  $('#videoOriginal').href=window.albumService.videoOriginal(id);
-  const stage=$('#videoStage');
-  const player=window.albumService.player(id,stage,()=>{
-    if(videoViewer.open&&playingVideo===id)$('#videoMessage').hidden=false;
-  });
-  stage.prepend(player);
   videoViewer.showModal();
-  player.play().catch(()=>{});
+  window.albumService.player(id,$('#videoStage'));
 }
 $('#closeVideo').onclick=()=>videoViewer.close();
-videoViewer.onclose=()=>{
+function stopVideo(){
   if(videoViewer.open)return;
   playingVideo='';
-  const stage=$('#videoStage');
-  for(const player of stage.querySelectorAll('video')){
-    player.pause();
-    player.removeAttribute('src');
-    player.load();
-  }
-  stage.replaceChildren();
-  $('#videoOriginal').removeAttribute('href');
-};
-window.addEventListener('pagehide',()=>{if(videoViewer.open)videoViewer.close();});
+  window.albumService.stopPlayer($('#videoStage'));
+}
+videoViewer.onclose=stopVideo;
+window.addEventListener('pagehide',()=>{
+  if(videoViewer.open)videoViewer.close();
+  stopVideo();
+});
 
 function videoTile(item,index){
   const {id,date,seconds}=item;

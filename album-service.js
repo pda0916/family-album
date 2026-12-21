@@ -78,29 +78,8 @@
     for(const id of ids) if(known.has(await digest(id)))found.push(id);
     return found;
   }
-  let intros = new Set(), fullCopies = new Set();
-  async function previewIndex(name) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
-    try {
-      const response = await fetch('./previews/' + name + '.json', {
-        credentials:'omit',cache:'no-cache',signal:controller.signal
-      });
-      if (response.ok) {
-        const ids = await response.json();
-        if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === 'string' && aliasPattern.test(id)));
-      }
-      return new Set();
-    } catch { return new Set(); }
-    finally { clearTimeout(timeout); }
-  }
   async function loadVideos() {
-    // Resolve both optional indexes before the first tap, even on a cold visit.
-    const [{rows}, short, long] = await Promise.all([
-      request('videos'), previewIndex('index'), previewIndex('long')
-    ]);
-    intros = short;
-    fullCopies = long;
+    const {rows} = await request('videos');
     if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 3 &&
         aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
         Number.isSafeInteger(row[2]) && row[2] >= 0)) {
@@ -123,302 +102,148 @@
     const minutes = Math.floor(seconds / 60);
     return (minutes >= 60 ? Math.floor(minutes / 60) + ':' + low(minutes) : minutes) + ':' + low(seconds);
   }
-  function media(src) {
-    const video = document.createElement('video');
-    video.controls = video.playsInline = true;
-    video.setAttribute('controlslist', 'nofullscreen');
-    video.addEventListener('dblclick', event => event.preventDefault());
-    video.preload = 'auto';
-    if (src) video.src = src;
-    return video;
+  // An object URL is created only for a complete original. The native player
+  // cannot start a second network request or play an incomplete download.
+  const players = new WeakMap();
+  function stopPlayer(stage) {
+    players.get(stage)?.();
+    players.delete(stage);
+    stage.replaceChildren();
   }
-  function bufferedAhead(video, at) {
-    const ranges = video.buffered;
-    for (let i = 0; i < ranges.length; i++) {
-      if (ranges.start(i) <= at && ranges.end(i) >= at) return ranges.end(i) - at;
-    }
-    return 0;
-  }
-  function canResumeAt(video, time) {
-    if (time < 0.1) return true;
-    for (let i = 0; i < video.seekable.length; i++) {
-      if (video.seekable.start(i) <= time && video.seekable.end(i) >= time) return true;
-    }
-    return false;
-  }
-  function standby(video, hidden) {
-    video.controls = !hidden;
-    video.className = hidden ? 'standby' : '';
-    if (hidden) video.setAttribute('aria-hidden', 'true');
-    else video.removeAttribute('aria-hidden');
-  }
-  function matchSettings(from, to) {
-    to.muted = from.muted;
-    if (to.volume !== from.volume) to.volume = from.volume;
-    to.playbackRate = from.playbackRate;
-  }
-  // A full-length low copy can keep playing indefinitely. Test the original
-  // once, with a time limit, and stop downloading it on any fallback.
-  function longPlayer(id, url, stage, status, unavailable) {
-    const low = media('./previews/full/' + id + '.mp4');
-    const high = media();
-    const button = document.createElement('button');
-    button.className = 'videoQuality';
-    button.type = 'button';
-    standby(high, true);
-    stage.append(high);
-    stage.append(button);
-    const net = window.navigator?.connection;
-    const limited = net?.saveData || net?.type === 'cellular' ||
-      ['slow-2g','2g','3g'].includes(net?.effectiveType) || (net?.downlink > 0 && net.downlink < 7);
-    let mode = limited ? 'low' : 'auto', current = low, playing = true;
-    let probeTimer, stallTimer, probeStart, pendingTime = 0;
-    const labels = {auto:'固定低畫質',low:'切換原畫質',manual:'取消切換',high:'切回低畫質'};
-    const lowInPicture = () => document.pictureInPictureElement === low;
-    function update(next) {
-      mode = next;
-      button.textContent = labels[mode];
-      button.setAttribute('aria-label', labels[mode]);
-    }
-    function clearTimers() {
-      clearTimeout(probeTimer);
-      clearTimeout(stallTimer);
-      probeTimer = stallTimer = null;
-    }
-    function stopHigh() {
-      clearTimers();
-      if (!high.src) return;
-      high.pause();
-      high.removeAttribute('src');
-      high.load();
-    }
-    function matchTime(video, time) {
-      pendingTime = time;
-      if (!video.readyState) return;
-      const target = Number.isFinite(video.duration) ? Math.min(time, Math.max(0, video.duration - 0.05)) : time;
-      if (Math.abs(video.currentTime - target) > 0.02) video.currentTime = target;
-    }
-    function move(to, continuePlayback = false) {
-      const from = current;
-      current = to;
-      const resume = continuePlayback || (from.error ? playing : !from.paused && !from.ended);
-      const time = from.readyState || from.currentTime ? from.currentTime : pendingTime;
-      const focused = document.activeElement === from;
-      from.pause();
-      standby(from, true);
-      matchSettings(from, to);
-      matchTime(to, time);
-      standby(to, false);
-      if (focused) to.focus({preventScroll:true});
-      if (resume) to.play().catch(error => {
-        if (!to.isConnected || current !== to || error.name === 'AbortError') return;
-        if (to === high && !low.error) return useLow('已接續低畫質', true);
-        if (error.name === 'NotAllowedError') status('請點播放，接續觀看');
-        else unavailable();
-      });
-    }
-    function useLow(message = '已固定低畫質', continuePlayback = false) {
-      if (!low.isConnected) return;
-      if (low.error) {
-        clearTimers();
-        status('');
-        return unavailable();
+  function player(id, stage) {
+    stopPlayer(stage);
+    const xhr = new XMLHttpRequest();
+    const panel = document.createElement('div');
+    const status = document.createElement('div');
+    const progress = document.createElement('progress');
+    const detail = document.createElement('div');
+    panel.className = 'videoBuffer';
+    status.setAttribute('role', 'status');
+    status.textContent = '原畫質影片緩衝中…';
+    progress.setAttribute('aria-label', '原畫質影片緩衝進度');
+    detail.className = 'bufferDetail';
+    detail.textContent = '載入完整影片後開始播放';
+    panel.append(status, progress, detail);
+    stage.append(panel);
+
+    let closed = false, timer, video, url;
+    players.set(stage, () => {
+      closed = true;
+      clearTimeout(timer);
+      xhr.abort();
+      if (video) {
+        video.onloadeddata = video.oncanplay = video.onerror = null;
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
       }
-      update('low');
-      if (current === high) move(low, continuePlayback);
-      stopHigh();
-      status(message, true);
-    }
-    function useHigh() {
-      clearTimers();
-      update('high');
-      move(high);
-      status('原畫質', true);
-    }
-    function probe() {
-      if (probeTimer || !low.isConnected || current !== low || lowInPicture()) return;
-      probeStart = Date.now();
-      probeTimer = setTimeout(() => useLow('已維持低畫質'), mode === 'auto' ? 8000 : 15000);
-      high.src = url;
-      status('低畫質 · 原畫質緩衝中');
-    }
-    function checkBuffer() {
-      if (!low.isConnected || current !== low || low.error) return;
-      if (!probeTimer) {
-        if (mode === 'auto' && !document.hidden && !low.paused && !low.seeking && low.currentTime >= 3 &&
-            low.duration - low.currentTime > 30 && bufferedAhead(low, low.currentTime) >= 5) probe();
-        return;
-      }
-      if (lowInPicture() || document.hidden) return useLow();
-      if (low.seeking || high.seeking || high.readyState < 3) return;
-      // Count only continuous playable seconds ahead of the actual playhead.
-      // Automatic HD needs sustained headroom at the viewer's playback speed.
-      const elapsed = (Date.now() - probeStart) / 1000;
-      const need = (mode === 'manual' ? 2 : Math.max(10, elapsed * 1.5)) * low.playbackRate;
-      if (bufferedAhead(high, low.currentTime) >= need && canResumeAt(high, low.currentTime)
-          && canResumeAt(low, low.currentTime)) useHigh();
-    }
-    button.addEventListener('click', () => {
-      if (mode !== 'low') return useLow();
-      update('manual');
-      probe();
+      if (url) URL.revokeObjectURL(url);
     });
-    high.addEventListener('loadedmetadata', () => matchTime(high, current === low ? low.currentTime : pendingTime));
-    high.addEventListener('timeupdate', () => {
-      if (current === high && high.readyState && !high.error) pendingTime = high.currentTime;
-    });
-    for (const name of ['canplay','progress','seeked']) high.addEventListener(name, checkBuffer);
-    low.addEventListener('timeupdate', checkBuffer);
-    for (const name of ['seeking','waiting','ended','enterpictureinpicture']) {
-      low.addEventListener(name, () => { if (probeTimer) useLow(); });
+
+    function action(message, label, run) {
+      clearTimeout(timer);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.onclick = run;
+      status.textContent = message;
+      panel.replaceChildren(status, button);
+      panel.hidden = false;
     }
-    low.addEventListener('emptied', clearTimers);
-    low.addEventListener('error', () => {
-      if (!low.isConnected) return;
-      button.hidden = true;
-      if (current === high) return;
-      if (!high.src) high.src = url;
-      useHigh();
-    });
-    high.addEventListener('error', () => useLow('原畫質無法播放，已切回低畫質'));
-    for (const video of [low, high]) {
-      video.addEventListener('play', () => { if (current === video) playing = true; });
-      video.addEventListener('pause', () => {
-        if (current !== video || video.error || video.ended) return;
-        playing = false;
-        if (probeTimer) useLow();
-        clearTimeout(stallTimer);
-        stallTimer = null;
-      });
-      video.addEventListener('playing', () => {
-        if (current !== video) return;
-        clearTimeout(stallTimer);
-        stallTimer = null;
-        if (!probeTimer) status(video === low ? '低畫質' : '原畫質', true);
-      });
-    }
-    function stalled() {
-      if (current !== high || high.paused || high.readyState >= 3 || stallTimer) return;
-      status('原畫質緩衝中…');
-      if (!low.error) stallTimer = setTimeout(() => useLow('網路較慢，已接續低畫質'), 1500);
-    }
-    high.addEventListener('waiting', stalled);
-    high.addEventListener('stalled', stalled);
-    update(mode);
-    status('正在載入低畫質…');
-    return low;
-  }
-  // The manager only needs the full mobile copy. Never create the original
-  // stream or probe the network in this mode, even after a playback error.
-  function reviewPlayer(id, status, unavailable) {
-    const video = media('./previews/full/' + id + '.mp4');
-    video.poster = videoPoster(id);
-    status('低畫質 · 完整影片');
-    video.addEventListener('playing', () => status('低畫質 · 完整影片', true));
-    video.addEventListener('error', () => {
-      if (video.isConnected) {
-        status('');
-        unavailable('low');
-      }
-    });
-    return video;
-  }
-  function player(id, stage, unavailable, {review = false, seconds = 0} = {}) {
-    const url = videoURL('play', id);
-    const badge = document.createElement('span');
-    badge.className = 'playbackStatus';
-    badge.setAttribute('role', 'status');
-    stage.append(badge);
-    function status(message, brief = false) {
-      if (badge.textContent !== message) badge.textContent = message;
-      badge.classList.toggle('brief', brief);
-      badge.hidden = !message;
-    }
-    // Even a slow /long.json must not start a multi-GB transfer in review mode.
-    if (review && (fullCopies.has(id) || seconds >= 600)) return reviewPlayer(id, status, unavailable);
-    if (fullCopies.has(id)) return longPlayer(id, url, stage, status, unavailable);
-    const preview = intros.has(id) ? media('./previews/' + id + '.mp4') : null;
-    const original = media(url);
-    let active = !preview;
     function failed() {
-      if (!active || !original.isConnected) return;
-      status('');
-      unavailable();
+      if (closed) return;
+      action('原畫質影片緩衝失敗，請檢查網路或可用空間。', '重試', () => player(id, stage));
     }
-    original.addEventListener('error', failed);
-    original.addEventListener('playing', () => {
-      if (active) status(preview ? '原畫質' : '', true);
-    });
-    original.addEventListener('waiting', () => {
-      if (active && !original.error) status('原畫質緩衝中…');
-    });
-    if (!preview) {
-      status('正在載入影片…');
-      original.poster = videoPoster(id);
-      return original;
+    function watchDownload() {
+      // Limit inactivity, not total time. Large originals can take many minutes.
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        xhr.abort();
+        failed();
+      }, 60000);
+    }
+    function prepare(blob) {
+      clearTimeout(timer);
+      progress.value = progress.max;
+      detail.textContent = '100% · 正在準備播放';
+      video = document.createElement('video');
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.hidden = true;
+      video.setAttribute('controlslist', 'nofullscreen');
+      video.addEventListener('dblclick', event => event.preventDefault());
+      stage.prepend(video);
+
+      function unsupported() {
+        clearTimeout(timer);
+        video.oncanplay = null;
+        video.pause();
+        video.hidden = true;
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = '家庭影片' + (blob.type.startsWith('video/quicktime') ? '.mov' : '.mp4');
+        link.textContent = '下載原始影片';
+        status.textContent = '此瀏覽器無法播放這部原畫質影片。';
+        panel.replaceChildren(status, link);
+        panel.hidden = false;
+      }
+      function offerPlay() {
+        video.oncanplay = null;
+        video.hidden = true;
+        action('原畫質影片已緩衝完畢', '播放原畫質影片', play);
+      }
+      function play() {
+        clearTimeout(timer);
+        video.oncanplay = null;
+        panel.hidden = true;
+        video.hidden = false;
+        video.controls = true;
+        video.play().catch(error => {
+          if (closed || video.error || error.name === 'AbortError') return;
+          if (error.name === 'NotAllowedError') offerPlay();
+          else unsupported();
+        });
+      }
+      video.onerror = unsupported;
+      // A browser without the original video codec may only decode the audio.
+      video.onloadeddata = () => {
+        if (!video.videoWidth && !video.videoHeight) unsupported();
+      };
+      video.oncanplay = play;
+      // Some mobile browsers wait for a fresh tap even for a fully local file.
+      timer = setTimeout(offerPlay, 8000);
+      url = URL.createObjectURL(blob);
+      video.src = url;
     }
 
-    // Start buffering near the end of the short clip. Keep the full stream
-    // paused until handoff so that only one element can ever produce sound.
-    let start = 9, resume = true;
-    standby(original, true);
-    stage.append(original);
-    // Register the second video during the same tap for mobile browsers.
-    original.play().catch(() => {});
-    original.pause();
-    function seek() {
-      if (!original.readyState) return; // A late loadedmetadata event performs the pending seek.
-      if (Number.isFinite(original.duration)) start = Math.min(start, Math.max(0, original.duration - 0.05));
-      if (Math.abs(original.currentTime - start) > 0.02) original.currentTime = start;
-    }
-    original.addEventListener('loadedmetadata', seek, {once:true});
-    function switchToOriginal() {
-      if (active || !preview.isConnected) return;
-      active = true;
-      start = preview.currentTime;
-      preview.pause();
-      matchSettings(preview, original);
-      standby(original, false);
-      const focused = document.activeElement === preview;
-      preview.remove();
-      preview.removeAttribute('src');
-      preview.load();
-      if (focused) original.focus({preventScroll:true});
-      if (original.error) return failed();
-      seek();
-      status(resume ? '原畫質緩衝中…' : '');
-      if (resume) original.play().catch(error => {
-        if (!original.isConnected || original.error) return;
-        if (error.name === 'NotAllowedError') status('請點播放，接續觀看原畫質');
-        else if (error.name === 'AbortError') status('');
-        else failed();
-      });
-    }
-    function checkBuffer() {
-      if (active || !preview.isConnected) return;
-      if (original.error) return status('低畫質預覽 · 無法載入原畫質');
-      const at = Math.max(start, preview.currentTime);
-      const until = Math.min(at + 2, original.duration - 0.05);
-      const ready = bufferedAhead(original, at) >= until - at;
-      if (ready && !preview.paused && !preview.seeking && preview.currentTime >= start) switchToOriginal();
-      else status(ready ? '低畫質預覽 · 原畫質已就緒' : '低畫質預覽 · 原畫質緩衝中');
-    }
-    status('低畫質預覽 · 原畫質緩衝中');
-    original.addEventListener('progress', checkBuffer);
-    preview.addEventListener('timeupdate', checkBuffer);
-    preview.addEventListener('pause', () => {
-      if (!active && !preview.ended && !preview.error) resume = false;
-    });
-    preview.addEventListener('play', () => { resume = true; });
-    preview.addEventListener('error', switchToOriginal);
-    preview.addEventListener('stalled', () => {
-      if (!preview.paused && preview.readyState < 3) switchToOriginal();
-    });
-    preview.addEventListener('ended', () => {
-      resume = true;
-      switchToOriginal();
-    });
-    return preview;
+    xhr.open('GET', videoOriginal(id));
+    xhr.responseType = 'blob';
+    xhr.onprogress = event => {
+      watchDownload();
+      const mb = bytes => (bytes / 1000000).toFixed(1) + ' MB';
+      if (event.lengthComputable && event.total) {
+        const percent = Math.min(99, Math.floor(100 * event.loaded / event.total));
+        progress.max = 100;
+        progress.value = percent;
+        detail.textContent = percent + '% · ' + mb(event.loaded) + ' / ' + mb(event.total);
+      } else {
+        detail.textContent = '已載入 ' + mb(event.loaded);
+      }
+    };
+    xhr.onerror = failed;
+    xhr.onload = event => {
+      if (closed) return;
+      const blob = xhr.response;
+      const size = Number(xhr.getResponseHeader('Content-Length')) || event.total;
+      if (xhr.status !== 200 || !blob?.size || (size && size !== blob.size) ||
+          (blob.type && !blob.type.startsWith('video/') && blob.type !== 'application/octet-stream')) {
+        failed();
+        return;
+      }
+      prepare(blob);
+    };
+    watchDownload();
+    xhr.send();
   }
-  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,videoOriginal,durationLabel,player};
+  window.albumService = {request,load,removedIds,remember,digest,loadVideos,videoPoster,durationLabel,player,stopPlayer};
 })();
