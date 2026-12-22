@@ -275,7 +275,10 @@
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
     const video = document.createElement('video');
     const needsRepair = ['86c4430e44640b05','1a1661e1714fee2e','606fce381d30b64e'].includes(id);
-    const hasCopy = !travel && (needsRepair || id === 'efb587466ff0d7af');
+    const hasCopy = !travel && (needsRepair || [
+      'efb587466ff0d7af', '771caa00315fa7f2', 'ecf8fc1516abb4a8',
+      '66e0bcaa68229264', '328ba000686c3401', '5d086d0a0ff2bf29'
+    ].includes(id));
     const automatic = compatible === undefined;
     compatible ??= hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
       !video.canPlayType('video/mp4; codecs="hvc1"'));

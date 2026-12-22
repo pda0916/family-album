@@ -66,10 +66,11 @@ def assemble_previews(folder):
                     data = z.read(entry)
                     if data[4:8] != b"ftyp" or b"moov" not in data or b"mdat" not in data:
                         raise ValueError("Invalid MP4 container")
-                    (dest / (key + ".mp4")).write_bytes(data)
+                    # Keep retired ten-second previews in the verified release
+                    # packages only. Full movies still use this eligibility set.
                     seen.add(key)
                     size += len(data)
-    (dest / "index.json").write_text(json.dumps(sorted(seen), separators=(",", ":")), encoding="ascii")
+    (dest / "index.json").write_text("[]", encoding="ascii")
     print(f"Verified {len(seen)} video previews ({size // 1_000_000} MB).")
     assemble_mobile(dest, seen)
 

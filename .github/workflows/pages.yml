@@ -52,6 +52,8 @@ jobs:
         with:
           path: .cache/compatible
           key: compatible-${{ hashFiles('tools/compatible.py') }}
+          restore-keys: |
+            compatible-
       - name: Prepare full-length compatible playback
         if: steps.check.outputs.publish == 'yes'
         run: |

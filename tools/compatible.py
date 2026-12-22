@@ -1,5 +1,6 @@
 """Publish a fast-start SDR copy of each approved compatibility case."""
 import json
+from http.client import HTTPException
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,12 +18,19 @@ CLIPS = {
     "1a1661e1714fee2e": (52855969, 36.9, False),
     "606fce381d30b64e": (33378576, 20.05, False),
 }
+UHD = {
+    "771caa00315fa7f2": (1973059627, 237.97),
+    "ecf8fc1516abb4a8": (2426370225, 275.44),
+    "66e0bcaa68229264": (173542341, 21.70),
+    "328ba000686c3401": (167087374, 19.67),
+    "5d086d0a0ff2bf29": (160718235, 14.89),
+}
 
 
 def download(path, clip, size):
     offset = 0
     with path.open("wb") as output:
-        for attempt in range(8):
+        for attempt in range(12):
             try:
                 req = Request(API + "original/" + clip, headers={"Range": f"bytes={offset}-"})
                 with urlopen(req, timeout=75) as response:
@@ -33,7 +41,7 @@ def download(path, clip, size):
                         offset += len(block)
                 if offset == size:
                     return
-            except OSError:
+            except (OSError, HTTPException):
                 pass
             time.sleep(attempt + 1)
     raise RuntimeError("Could not retrieve the complete original")
@@ -46,18 +54,21 @@ def prepare(clip, size, duration, hdr):
     cache.mkdir(parents=True, exist_ok=True)
     movie = cache / (clip + ".mp4")
     if not movie.exists():
+        print(f"Preparing {duration:.1f}s compatibility stream", flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "source.mov"
             download(src, clip, size)
             subprocess.run([
                 "ffmpeg", "-nostdin", "-v", "error", "-fflags", "+discardcorrupt", "-i", str(src),
                 "-map", "0:v:0", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
-                "-vf", ("scale=1080:1920,setsar=1,zscale=t=linear:npl=100,format=gbrpf32le,"
+                "-vf", ("fps=30000/1001,scale=1920:1080,setsar=1,format=yuv420p" if clip in UHD else
+                       "scale=1080:1920,setsar=1,zscale=t=linear:npl=100,format=gbrpf32le,"
                        "zscale=p=bt709,tonemap=mobius:desat=2,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
                         if hdr else "scale=1920:1080:force_original_aspect_ratio=decrease:"
                         "force_divisible_by=2,setsar=1,format=yuv420p"),
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", "12M",
-                "-bufsize", "24M", "-c:a", "aac", "-ac", "2", "-b:a", "192k",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                "-maxrate", "4200k" if clip in UHD else "12M",
+                "-bufsize", "8400k" if clip in UHD else "24M", "-c:a", "aac", "-ac", "2", "-b:a", "192k",
                 "-movflags", "+faststart", str(movie)
             ], check=True)
     info = json.loads(subprocess.check_output([
@@ -76,3 +87,5 @@ def prepare(clip, size, duration, hdr):
 if __name__ == "__main__":
     for alias, spec in CLIPS.items():
         prepare(alias, *spec)
+    for alias, spec in UHD.items():
+        prepare(alias, *spec, False)
