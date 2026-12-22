@@ -257,10 +257,15 @@
     players.delete(stage);
     stage.replaceChildren();
   }
-  function player(id, stage, travel = false, resume = 0) {
+  function player(id, stage, travel = false, resume = 0, compatible) {
     stopPlayer(stage);
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
     const video = document.createElement('video');
+    const hasCopy = !travel && id === 'efb587466ff0d7af';
+    const automatic = compatible === undefined;
+    compatible ??= hasCopy && (/Line\//i.test(navigator.userAgent) ||
+      !video.canPlayType('video/mp4; codecs="hvc1"'));
+    const quality = compatible ? '相容版' : '原畫質';
     video.playsInline = true;
     video.preload = 'auto';
     video.controls = true;
@@ -272,7 +277,7 @@
     const detail = document.createElement('div');
     panel.className = 'videoBuffer';
     status.setAttribute('role', 'status');
-    progress.setAttribute('aria-label', '原畫質影片緩衝中');
+    progress.setAttribute('aria-label', quality + '影片緩衝中');
     detail.className = 'bufferDetail';
     stage.append(video, panel);
 
@@ -306,8 +311,12 @@
       if (closed || failed) return;
       failed = true;
       const position = video.currentTime || resume;
+      if (hasCopy && automatic) {
+        player(id, stage, travel, position, !compatible);
+        return;
+      }
       release();
-      action(unsupported ? '此瀏覽器可能不支援這部影片的原始格式。' : '影片載入中斷，請檢查網路後重試。',
+      action(unsupported ? '影片載入失敗，可能是網路中斷或瀏覽器不支援此格式。' : '影片載入中斷，請檢查網路後重試。',
         '重試', () => player(id, stage, travel, position));
       const link = document.createElement('a');
       link.href = original + '?download=1';
@@ -321,7 +330,7 @@
     function buffer() {
       if (waiting || closed || failed) return;
       waiting = true;
-      status.textContent = '原畫質影片緩衝中…';
+      status.textContent = quality + '影片緩衝中…';
       detail.textContent = started ? '緩衝後會繼續播放' : '稍後自動播放，後續內容邊播邊載入';
       panel.className = started ? 'videoBuffer waiting' : 'videoBuffer';
       panel.replaceChildren(status, progress, detail);
@@ -340,7 +349,7 @@
       video.play().catch(error => {
         if (closed || failed || error.name === 'AbortError') return;
         if (error.name === 'NotAllowedError') {
-          action('輕點播放原畫質影片', '播放原畫質影片', play);
+          action('輕點播放' + quality + '影片', '播放' + quality + '影片', play);
         } else failure(error.name === 'NotSupportedError');
       });
     }
@@ -358,7 +367,8 @@
     listen('ended', ready);
     // Only this GoPro needs a corrected MP4 header while streaming. The
     // download link always returns the original bytes, including its header.
-    video.src = original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
+    video.src = compatible ? './compatible/' + id + '.mp4' :
+      original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
     play();
   }
   window.albumService = {
