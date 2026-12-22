@@ -90,7 +90,8 @@
     return {hidden,covers};
   }
   async function loadVideos() {
-    const {rows} = await request('videos');
+    const {rows,saver} = await request('videos');
+    cloudSaver[0] = coverSet(saver);
     if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 3 &&
         aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
         Number.isSafeInteger(row[2]) && row[2] >= 0)) {
@@ -227,7 +228,8 @@
     return {focused, count:tripCount(items), total};
   }
   async function loadTravel() {
-    const {rows,covers} = await request('travel');
+    const {rows,covers,saver} = await request('travel');
+    cloudSaver[1] = coverSet(saver);
     if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length === 4 &&
         aliasPattern.test(row[0]) && /^\d{4}-\d{2}-\d{2}$/.test(row[1]) &&
         ['photo','video'].includes(row[2]) && typeof row[3] === 'string' && row[3].trim())) {
@@ -276,6 +278,7 @@
     return false;
   }
   // Pages inserts only verified, full-length, visible streams.
+  const cloudSaver = [new Set(), new Set()];
   const mobile = new Set(/* MOBILE */ []);
   function player(id, stage, travel = false, state = {}) {
     const {resume = 0, paused = false, recovering = false, tried = []} = state;
@@ -289,7 +292,9 @@
     ].includes(id));
     const preferCopy = hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
       !video.canPlayType('video/mp4; codecs="hvc1"'));
-    const hasMobile = mobile.has(id);
+    const saverUrl = mobile.has(id) ? './previews/full/' + id + '.mp4' :
+      cloudSaver[travel ? 1 : 0].has(id) ? videoURL(travel ? 'travel/saver' : 'saver', id) : '';
+    const hasMobile = !!saverUrl;
     const standard = preferCopy ? 'compatible' : 'original';
     const mode = state.mode || (hasMobile && stage.id === 'videoStage' ? 'mobile' : standard);
     const labels = {mobile:'省流', original:'原畫質', compatible:'相容版'};
@@ -442,7 +447,7 @@
     listen('pause', () => { if (waiting) ready(); });
     listen('ended', ready);
     // Only this GoPro needs a corrected MP4 header while streaming.
-    video.src = mode === 'mobile' ? './previews/full/' + id + '.mp4' :
+    video.src = mode === 'mobile' ? saverUrl :
       mode === 'compatible' ? './compatible/' + id + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
