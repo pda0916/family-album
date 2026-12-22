@@ -3,6 +3,11 @@
   const api = 'https://family-archive-catalog-amh7q.pda0916.chatgpt.site/api/';
   const encode = new TextEncoder();
   const cache = new Map();
+  for (const name of ['contextmenu', 'dragstart']) {
+    document.addEventListener(name, event => {
+      if (event.target.closest?.('img, video, picture')) event.preventDefault();
+    }, true);
+  }
   const aliasPattern = /^[0-9a-f]{16}$/;
   const key = 'family:removed:' + new URL('./', location.href).pathname;
   let known = new Set();
@@ -286,7 +291,8 @@
     video.playsInline = true;
     video.preload = 'auto';
     video.controls = true;
-    video.setAttribute('controlslist', 'nofullscreen');
+    video.draggable = false;
+    video.setAttribute('controlslist', 'nofullscreen nodownload');
     video.addEventListener('dblclick', event => event.preventDefault());
     const panel = document.createElement('div');
     const status = document.createElement('div');
@@ -348,10 +354,6 @@
       }
       action(unsupported ? '影片載入失敗，可能是網路中斷或瀏覽器不支援此格式。' : '影片載入中斷，請檢查網路後重試。',
         '重試', () => player(id, stage, travel, position));
-      const link = document.createElement('a');
-      link.href = original + '?download=1';
-      link.textContent = '下載原始影片';
-      panel.append(link);
     }
     function watch() {
       clearTimeout(timer);
@@ -395,8 +397,7 @@
     listen('playing', () => { started = true; ready(); });
     listen('pause', () => { if (waiting) ready(); });
     listen('ended', ready);
-    // Only this GoPro needs a corrected MP4 header while streaming. The
-    // download link always returns the original bytes, including its header.
+    // Only this GoPro needs a corrected MP4 header while streaming.
     video.src = compatible ? './compatible/' + id + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
