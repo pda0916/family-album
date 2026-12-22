@@ -275,7 +275,10 @@
     } catch {}
     return false;
   }
-  function player(id, stage, travel = false, resume = 0, compatible, recovering = false) {
+  // Pages inserts only verified, full-length, visible streams.
+  const mobile = new Set(/* MOBILE */ []);
+  function player(id, stage, travel = false, state = {}) {
+    const {resume = 0, paused = false, recovering = false, tried = []} = state;
     stopPlayer(stage);
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
     const video = document.createElement('video');
@@ -284,10 +287,19 @@
       'efb587466ff0d7af', '771caa00315fa7f2', 'ecf8fc1516abb4a8',
       '66e0bcaa68229264', '328ba000686c3401', '5d086d0a0ff2bf29'
     ].includes(id));
-    const automatic = compatible === undefined;
-    compatible ??= hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
+    const preferCopy = hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
       !video.canPlayType('video/mp4; codecs="hvc1"'));
-    const quality = compatible ? '相容版' : '原畫質';
+    const hasMobile = mobile.has(id);
+    const standard = preferCopy ? 'compatible' : 'original';
+    const mode = state.mode || (hasMobile && stage.id === 'videoStage' ? 'mobile' : standard);
+    const labels = {mobile:'省流', original:'原畫質', compatible:'相容版'};
+    const quality = labels[mode];
+    const choices = ['original'];
+    if (hasMobile) choices.unshift('mobile');
+    if (hasCopy) choices.push('compatible');
+    video.muted = state.muted ?? false;
+    video.volume = state.volume ?? 1;
+    video.defaultPlaybackRate = state.rate || 1;
     video.playsInline = true;
     video.preload = 'auto';
     video.controls = true;
@@ -318,6 +330,31 @@
       closed = true;
       release();
     });
+    function switchTo(next, options = {}) {
+      if (closed) return;
+      player(id, stage, travel, {
+        mode:next, resume:video.readyState ? video.currentTime : resume,
+        paused:started && video.paused && !video.ended, muted:video.muted,
+        volume:video.volume, rate:video.playbackRate, ...options
+      });
+    }
+    if (choices.length > 1) {
+      const menu = document.createElement('select');
+      menu.className = 'qualityMenu';
+      menu.setAttribute('aria-label', '影片畫質');
+      for (const key of choices) menu.add(new Option('⚙ ' + labels[key], key));
+      menu.value = mode;
+      menu.onchange = () => switchTo(menu.value, {paused:video.paused && !video.ended && !waiting});
+      stage.append(menu);
+      if (state.notice) {
+        const note = document.createElement('div');
+        note.className = 'qualityNote';
+        note.setAttribute('role', 'status');
+        note.textContent = state.notice;
+        stage.append(note);
+        setTimeout(() => note.remove(), 3500);
+      }
+    }
     function action(message, label, run) {
       clearTimeout(timer);
       waiting = false;
@@ -333,11 +370,18 @@
     async function failure(unsupported = false) {
       if (closed || failed) return;
       failed = true;
-      const position = video.currentTime || resume;
-      if (hasCopy && automatic) {
-        player(id, stage, travel, position, !compatible);
+      const position = video.currentTime || (video.readyState ? 0 : resume);
+      const stayPaused = paused && !started;
+      const attempted = [...tried, mode];
+      const fallback = [standard, 'compatible', 'mobile', 'original']
+        .find(key => choices.includes(key) && !attempted.includes(key));
+      if (fallback) {
+        switchTo(fallback, {tried:attempted, paused:stayPaused, resume:position,
+          notice:quality + '無法播放，已改用' + labels[fallback]});
         return;
       }
+      const menu = stage.querySelector('.qualityMenu');
+      if (menu) menu.disabled = true;
       release();
       if (!hasCopy && !recovering && (!unsupported || video.canPlayType('video/mp4; codecs="hvc1"') ||
           /iPhone|iPad|iPod/.test(navigator.userAgent))) {
@@ -348,12 +392,12 @@
           new Promise(resolve => setTimeout(() => resolve(false), 4000))]);
         if (closed) return;
         if (available) {
-          player(id, stage, travel, position, false, true);
+          switchTo('original', {resume:position, paused:stayPaused, recovering:true, tried:attempted});
           return;
         }
       }
       action(unsupported ? '影片載入失敗，可能是網路中斷或瀏覽器不支援此格式。' : '影片載入中斷，請檢查網路後重試。',
-        '重試', () => player(id, stage, travel, position));
+        '重試', () => switchTo(mode, {resume:position, paused:false}));
     }
     function watch() {
       clearTimeout(timer);
@@ -387,7 +431,7 @@
     }
     listen('error', () => failure([3,4].includes(video.error?.code)));
     listen('loadedmetadata', () => {
-      if (resume > 0 && resume < video.duration) video.currentTime = resume;
+      if (resume > 0 && video.duration > 0) video.currentTime = Math.min(resume, Math.max(0, video.duration - 0.1));
     });
     listen('loadeddata', () => {
       if (!video.videoWidth && !video.videoHeight) failure(true);
@@ -398,10 +442,11 @@
     listen('pause', () => { if (waiting) ready(); });
     listen('ended', ready);
     // Only this GoPro needs a corrected MP4 header while streaming.
-    video.src = compatible ? './compatible/' + id + '.mp4' :
+    video.src = mode === 'mobile' ? './previews/full/' + id + '.mp4' :
+      mode === 'compatible' ? './compatible/' + id + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
-    play();
+    if (!paused) play();
   }
   window.albumService = {
     request,load,changes,remember,digest,loadVideos,videoPoster,loadTravel,travelUrl,

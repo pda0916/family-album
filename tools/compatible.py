@@ -89,3 +89,6 @@ if __name__ == "__main__":
         prepare(alias, *spec)
     for alias, spec in UHD.items():
         prepare(alias, *spec, False)
+
+    from saver import publish
+    publish()
