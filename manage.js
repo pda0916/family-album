@@ -1,4 +1,4 @@
-import {login, loadItems, removeItems, saveCover, logout, hasSession, renew} from './manage-api.js?v=14';
+import {login, loadItems, removeItems, saveCover, logout, hasSession, renew} from './manage-api.js?v=15';
 
 const $ = id => document.getElementById(id);
 const limit = 50;

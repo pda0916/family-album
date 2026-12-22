@@ -257,13 +257,27 @@
     players.delete(stage);
     stage.replaceChildren();
   }
-  function player(id, stage, travel = false, resume = 0, compatible) {
+  async function recoveryAvailable() {
+    if (!navigator.onLine || !navigator.serviceWorker) return false;
+    const worker = new URL('./video-stream.js', location.href);
+    try {
+      await navigator.serviceWorker.register(worker);
+      await navigator.serviceWorker.ready;
+      for (let i = 0; i < 20; i++) {
+        if (navigator.serviceWorker.controller?.scriptURL === worker.href) return true;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    } catch {}
+    return false;
+  }
+  function player(id, stage, travel = false, resume = 0, compatible, recovering = false) {
     stopPlayer(stage);
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
     const video = document.createElement('video');
-    const hasCopy = !travel && id === 'efb587466ff0d7af';
+    const needsRepair = ['86c4430e44640b05','1a1661e1714fee2e','606fce381d30b64e'].includes(id);
+    const hasCopy = !travel && (needsRepair || id === 'efb587466ff0d7af');
     const automatic = compatible === undefined;
-    compatible ??= hasCopy && (/Line\//i.test(navigator.userAgent) ||
+    compatible ??= hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
       !video.canPlayType('video/mp4; codecs="hvc1"'));
     const quality = compatible ? '相容版' : '原畫質';
     video.playsInline = true;
@@ -307,7 +321,7 @@
       panel.replaceChildren(status, button);
       panel.hidden = false;
     }
-    function failure(unsupported = false) {
+    async function failure(unsupported = false) {
       if (closed || failed) return;
       failed = true;
       const position = video.currentTime || resume;
@@ -316,6 +330,19 @@
         return;
       }
       release();
+      if (!hasCopy && !recovering && (!unsupported || video.canPlayType('video/mp4; codecs="hvc1"') ||
+          /iPhone|iPad|iPod/.test(navigator.userAgent))) {
+        status.textContent = '正在重新連線…';
+        panel.replaceChildren(status);
+        panel.hidden = false;
+        const available = await Promise.race([recoveryAvailable(),
+          new Promise(resolve => setTimeout(() => resolve(false), 4000))]);
+        if (closed) return;
+        if (available) {
+          player(id, stage, travel, position, false, true);
+          return;
+        }
+      }
       action(unsupported ? '影片載入失敗，可能是網路中斷或瀏覽器不支援此格式。' : '影片載入中斷，請檢查網路後重試。',
         '重試', () => player(id, stage, travel, position));
       const link = document.createElement('a');
@@ -368,6 +395,7 @@
     // Only this GoPro needs a corrected MP4 header while streaming. The
     // download link always returns the original bytes, including its header.
     video.src = compatible ? './compatible/' + id + '.mp4' :
+      recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
     play();
   }

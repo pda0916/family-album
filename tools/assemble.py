@@ -156,7 +156,7 @@ def main():
     (folder / "photos").mkdir(parents=True, exist_ok=False)
     for filename in ["index.html", "app.js", "style.css", "logo.svg", "hand.woff2", "OFL.txt",
                      "album-service.js", "manage.html", "manage.css", "manage.js", "manage-api.js",
-                     "video-viewer.css", "travel-folders.css"]:
+                     "video-viewer.css", "travel-folders.css", "video-stream.js"]:
         shutil.copyfile(ROOT / filename, folder / filename)
     specs = (ROOT / "media.tsv").read_text(encoding="utf8").strip().splitlines()
     files = set()
