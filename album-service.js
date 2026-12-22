@@ -277,14 +277,14 @@
     } catch {}
     return false;
   }
-  // Pages inserts only verified, full-length, visible streams.
+  // Pages inserts only verified introductions after exclusions.
   const cloudSaver = [new Set(), new Set()];
-  const mobile = new Set(/* MOBILE */ []);
+  const intros = new Set(/* INTROS */ []);
   function player(id, stage, travel = false, state = {}) {
     const {resume = 0, paused = false, recovering = false, tried = []} = state;
     stopPlayer(stage);
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
-    const video = document.createElement('video');
+    const video = state.prepared || document.createElement('video');
     const needsRepair = ['86c4430e44640b05','1a1661e1714fee2e','606fce381d30b64e'].includes(id);
     const hasCopy = !travel && (needsRepair || [
       'efb587466ff0d7af', '771caa00315fa7f2', 'ecf8fc1516abb4a8',
@@ -292,16 +292,15 @@
     ].includes(id));
     const preferCopy = hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
       !video.canPlayType('video/mp4; codecs="hvc1"'));
-    const saverUrl = mobile.has(id) ? './previews/full/' + id + '.mp4' :
+    const introUrl = !travel && intros.has(id) ? './previews/' + id + '.mp4' :
       cloudSaver[travel ? 1 : 0].has(id) ? videoURL(travel ? 'travel/saver' : 'saver', id) : '';
-    const hasMobile = !!saverUrl;
     const standard = preferCopy ? 'compatible' : 'original';
-    const mode = state.mode || (hasMobile && stage.id === 'videoStage' ? 'mobile' : standard);
-    const labels = {mobile:'省流', original:'原畫質', compatible:'相容版'};
-    const quality = labels[mode];
-    const choices = ['original'];
-    if (hasMobile) choices.unshift('mobile');
-    if (hasCopy) choices.push('compatible');
+    const mode = state.mode || (introUrl ? 'intro' : standard);
+    const quality = {intro:'低畫質', original:'原畫質', compatible:'相容版'}[mode];
+    const fullUrl = source => source === 'compatible' ? './compatible/' + id + '.mp4' :
+      recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
+      original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
+    let prepared;
     video.muted = state.muted ?? false;
     video.volume = state.volume ?? 1;
     video.defaultPlaybackRate = state.rate || 1;
@@ -326,6 +325,11 @@
     const listen = (name, fn) => video.addEventListener(name, fn, {signal:events.signal});
     function release() {
       events.abort();
+      if (prepared) {
+        prepared.removeAttribute('src');
+        prepared.load();
+        prepared = null;
+      }
       clearTimeout(timer);
       video.pause();
       video.removeAttribute('src');
@@ -343,22 +347,22 @@
         volume:video.volume, rate:video.playbackRate, ...options
       });
     }
-    if (choices.length > 1) {
-      const menu = document.createElement('select');
-      menu.className = 'qualityMenu';
-      menu.setAttribute('aria-label', '影片畫質');
-      for (const key of choices) menu.add(new Option('⚙ ' + labels[key], key));
-      menu.value = mode;
-      menu.onchange = () => switchTo(menu.value, {paused:video.paused && !video.ended && !waiting});
-      stage.append(menu);
-      if (state.notice) {
-        const note = document.createElement('div');
-        note.className = 'qualityNote';
-        note.setAttribute('role', 'status');
-        note.textContent = state.notice;
-        stage.append(note);
-        setTimeout(() => note.remove(), 3500);
-      }
+    function preloadFull() {
+      if (mode !== 'intro' || prepared || closed) return;
+      // Seek the paused stream without playing two audio tracks.
+      prepared = document.createElement('video');
+      prepared.playsInline = true;
+      prepared.preload = 'auto';
+      prepared.addEventListener('loadedmetadata', () => {
+        if (prepared && prepared.duration > 10) prepared.currentTime = 10;
+      }, {once:true, signal:events.signal});
+      prepared.src = fullUrl(standard);
+    }
+    function handoff(position) {
+      if (closed || failed) return;
+      const next = prepared && !prepared.error ? prepared : null;
+      if (next) prepared = null; // Transfer ownership before stopPlayer releases the intro.
+      switchTo(standard, {resume:position, paused:false, prepared:next});
     }
     function action(message, label, run) {
       clearTimeout(timer);
@@ -374,19 +378,16 @@
     }
     async function failure(unsupported = false) {
       if (closed || failed) return;
+      if (mode === 'intro') return handoff(Math.min(10, video.currentTime || 0));
       failed = true;
       const position = video.currentTime || (video.readyState ? 0 : resume);
       const stayPaused = paused && !started;
       const attempted = [...tried, mode];
-      const fallback = [standard, 'compatible', 'mobile', 'original']
-        .find(key => choices.includes(key) && !attempted.includes(key));
-      if (fallback) {
-        switchTo(fallback, {tried:attempted, paused:stayPaused, resume:position,
-          notice:quality + '無法播放，已改用' + labels[fallback]});
+      const fallback = mode === 'original' ? 'compatible' : 'original';
+      if (hasCopy && !attempted.includes(fallback)) {
+        switchTo(fallback, {tried:attempted, paused:stayPaused, resume:position});
         return;
       }
-      const menu = stage.querySelector('.qualityMenu');
-      if (menu) menu.disabled = true;
       release();
       if (!hasCopy && !recovering && (!unsupported || video.canPlayType('video/mp4; codecs="hvc1"') ||
           /iPhone|iPad|iPod/.test(navigator.userAgent))) {
@@ -406,7 +407,7 @@
     }
     function watch() {
       clearTimeout(timer);
-      if (waiting) timer = setTimeout(() => failure(), 60000);
+      if (waiting) timer = setTimeout(() => failure(), mode === 'intro' ? 6000 : 60000);
     }
     function buffer() {
       if (waiting || closed || failed) return;
@@ -435,22 +436,29 @@
       });
     }
     listen('error', () => failure([3,4].includes(video.error?.code)));
-    listen('loadedmetadata', () => {
-      if (resume > 0 && video.duration > 0) video.currentTime = Math.min(resume, Math.max(0, video.duration - 0.1));
-    });
+    function seekToResume() {
+      if (resume > 0 && video.duration > 0 && Math.abs(video.currentTime - resume) > 0.04)
+        video.currentTime = Math.min(resume, Math.max(0, video.duration - 0.1));
+    }
+    listen('loadedmetadata', seekToResume);
     listen('loadeddata', () => {
       if (!video.videoWidth && !video.videoHeight) failure(true);
     });
     listen('progress', watch);
     listen('waiting', () => { if (!video.paused) buffer(); });
-    listen('playing', () => { started = true; ready(); });
+    listen('playing', () => { started = true; ready(); preloadFull(); });
     listen('pause', () => { if (waiting) ready(); });
-    listen('ended', ready);
-    // Only this GoPro needs a corrected MP4 header while streaming.
-    video.src = mode === 'mobile' ? saverUrl :
-      mode === 'compatible' ? './compatible/' + id + '.mp4' :
-      recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
-      original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
+    if (mode === 'intro') {
+      listen('ended', () => handoff(10));
+      listen('timeupdate', () => {
+        if (!video.paused && video.currentTime >= 10) handoff(10);
+      });
+      video.src = introUrl;
+    } else {
+      listen('ended', ready);
+      if (!state.prepared) video.src = fullUrl(mode);
+      else if (video.readyState) seekToResume();
+    }
     if (!paused) play();
   }
   window.albumService = {

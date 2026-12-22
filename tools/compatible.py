@@ -90,5 +90,24 @@ if __name__ == "__main__":
     for alias, spec in UHD.items():
         prepare(alias, *spec, False)
 
-    from saver import publish
-    publish()
+    # Reuse the approved compatibility copies for any missing introductions.
+    previews = ROOT / "_site/previews"
+    ids = set(json.loads((previews / "index.json").read_text()))
+    for movie in sorted((ROOT / "_site/compatible").glob("*.mp4")):
+        if movie.stem in ids or not visible(movie.stem):
+            continue
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-i", str(movie), "-t", "10",
+            "-map_metadata", "-1", "-map_chapters", "-1", "-vf",
+            "fps=20,scale=426:426:force_original_aspect_ratio=decrease:force_divisible_by=2",
+            "-c:v", "libx264", "-preset", "veryfast", "-b:v", "210k",
+            "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", str(previews / movie.name)
+        ], check=True)
+        ids.add(movie.stem)
+    data = json.dumps(sorted(ids), separators=(",", ":"))
+    (previews / "index.json").write_text(data, encoding="ascii")
+    player = ROOT / "_site/album-service.js"
+    script = player.read_text(encoding="utf8")
+    assert script.count("/* INTROS */ []") == 1
+    player.write_text(script.replace("/* INTROS */ []", data), encoding="utf8")
+    print(f"Published {len(ids)} ten-second introductions.")

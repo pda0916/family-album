@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import struct
 import subprocess
 import zipfile
 
@@ -24,11 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHARE_ONLY = "c4df456e3be50d82b60c8a5f9d73700cb273ff814b6d9bc044f39655ceae062f"
 
 
-def download(line, preview=False, full=False):
+def download(line, preview=False):
     asset_id, name, checksum = line.split()
     pattern = r"intro-\d+-\d+\.zip" if preview else r"web-\d+\.zip"
-    if full:
-        pattern = r"long-\d+-\d+\.zip"
     if not asset_id.isdigit() or not re.fullmatch(pattern, name):
         raise ValueError("Invalid media package")
     local = os.getenv("LOCAL_PACKAGES")
@@ -66,52 +63,11 @@ def assemble_previews(folder):
                     data = z.read(entry)
                     if data[4:8] != b"ftyp" or b"moov" not in data or b"mdat" not in data:
                         raise ValueError("Invalid MP4 container")
-                    # Keep retired ten-second previews in the verified release
-                    # packages only. Full movies still use this eligibility set.
+                    (dest / (key + ".mp4")).write_bytes(data)
                     seen.add(key)
                     size += len(data)
-    (dest / "index.json").write_text("[]", encoding="ascii")
+    (dest / "index.json").write_text(json.dumps(sorted(seen)), encoding="ascii")
     print(f"Verified {len(seen)} video previews ({size // 1_000_000} MB).")
-    assemble_mobile(dest, seen)
-
-
-def assemble_mobile(dest, visible_previews):
-    """Publish full-length low-bandwidth files only for separately approved movies."""
-    manifest = ROOT / "long.tsv"
-    specs = manifest.read_text(encoding="ascii").splitlines() if manifest.exists() else []
-    allowed = set((ROOT / "tools/long-plan.sha256").read_text(encoding="ascii").split()) if specs else set()
-    if len(allowed) > 6 or len(specs) > len(allowed):
-        raise ValueError("Unexpected number of long movies")
-    (dest / "full").mkdir()
-    seen = set()
-    size = 0
-    for spec in specs:
-        with zipfile.ZipFile(io.BytesIO(download(spec, full=True))) as archive:
-            entry, = archive.infolist()
-            match = re.fullmatch(r"previews/([0-9a-f]{16})\.mp4", entry.filename)
-            if not match or not 1000 < entry.file_size < 95_000_000:
-                raise ValueError("Invalid mobile movie package")
-            key = match.group(1)
-            if not visible(key):
-                continue
-            if (key not in visible_previews or key in seen
-                    or hashlib.sha256(key.encode("ascii")).hexdigest() not in allowed):
-                raise ValueError("Unapproved or duplicate long movie")
-            data = archive.read(entry)
-            mvhd = data.find(b"mvhd")
-            if (data[4:8] != b"ftyp" or not 0 < data.find(b"moov") < mvhd < data.find(b"mdat")
-                    or data[mvhd + 4] != 0 or b"avc1" not in data):
-                raise ValueError("Movie must be fast-start H.264")
-            timescale, duration = struct.unpack_from(">II", data, mvhd + 16)
-            if not timescale or not 600 <= duration / timescale <= 2101:
-                raise ValueError("Unexpected movie duration")
-            (dest / "full" / (key + ".mp4")).write_bytes(data)
-            seen.add(key)
-            size += len(data)
-    if size > 330_000_000:
-        raise ValueError("Mobile movies exceed the website size budget")
-    (dest / "long.json").write_text(json.dumps(sorted(seen), separators=(",", ":")), encoding="ascii")
-    print(f"Verified {len(seen)} continuous mobile streams ({size // 1_000_000} MB).")
 
 
 def thumbnail(source):
