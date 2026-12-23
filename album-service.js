@@ -285,19 +285,23 @@
     stopPlayer(stage);
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
     const video = state.prepared || document.createElement('video');
+    // The same May 30 GoPro recording appears in both catalogues.
+    const sharedCopy = /* MAY30 */ null;
+    const may30 = sharedCopy && id === (travel ? '33baad1e337d6b20' : '0a3ff4aee79bb533');
+    const copyId = may30 ? sharedCopy : id;
     const needsRepair = ['86c4430e44640b05','1a1661e1714fee2e','606fce381d30b64e'].includes(id);
-    const hasCopy = !travel && (needsRepair || [
+    const hasCopy = may30 || !travel && (needsRepair || [
       'efb587466ff0d7af', '771caa00315fa7f2', 'ecf8fc1516abb4a8',
       '66e0bcaa68229264', '328ba000686c3401', '5d086d0a0ff2bf29'
     ].includes(id));
-    const preferCopy = hasCopy && (needsRepair || /Line\//i.test(navigator.userAgent) ||
+    const preferCopy = hasCopy && (may30 || needsRepair || /Line\//i.test(navigator.userAgent) ||
       !video.canPlayType('video/mp4; codecs="hvc1"'));
-    const introUrl = !travel && intros.has(id) ? './previews/' + id + '.mp4' :
+    const introUrl = (!travel || may30) && intros.has(copyId) ? './previews/' + copyId + '.mp4' :
       cloudSaver[travel ? 1 : 0].has(id) ? videoURL(travel ? 'travel/saver' : 'saver', id) : '';
     const standard = preferCopy ? 'compatible' : 'original';
     const mode = state.mode || (introUrl ? 'intro' : standard);
     const quality = {intro:'低畫質', original:'原畫質', compatible:'相容版'}[mode];
-    const fullUrl = source => source === 'compatible' ? './compatible/' + id + '.mp4' :
+    const fullUrl = source => source === 'compatible' ? './compatible/' + copyId + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
     let prepared;
