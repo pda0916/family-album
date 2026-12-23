@@ -277,6 +277,7 @@
     } catch {}
     return false;
   }
+  const localCopies = new Set(/* LOCAL_COPIES */ []);
   const cloudSaver = [new Set(), new Set()];
   function player(id, stage, travel = false, state = {}) {
     const {resume = 0, paused = false, recovering = false, tried = []} = state;
@@ -287,11 +288,7 @@
     const sharedCopy = /* MAY30 */ null;
     const may30 = sharedCopy && id === (travel ? '33baad1e337d6b20' : '0a3ff4aee79bb533');
     const copyId = may30 ? sharedCopy : id;
-    const needsRepair = ['86c4430e44640b05','1a1661e1714fee2e','606fce381d30b64e'].includes(id);
-    const hasCopy = may30 || !travel && (needsRepair || [
-      'efb587466ff0d7af', '771caa00315fa7f2', 'ecf8fc1516abb4a8',
-      '66e0bcaa68229264', '328ba000686c3401', '5d086d0a0ff2bf29'
-    ].includes(id));
+    const hasCopy = may30 || (!travel && localCopies.has(id));
     const cloud = cloudSaver[travel ? 1 : 0].has(id);
     const smooth = cloud ? 'cloud' : hasCopy ? 'compatible' : null;
     const mode = state.mode || smooth || 'original';

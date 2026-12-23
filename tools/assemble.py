@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import struct
 import zipfile
 
 from PIL import Image, ImageOps
@@ -23,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHARE_ONLY = "c4df456e3be50d82b60c8a5f9d73700cb273ff814b6d9bc044f39655ceae062f"
 
 
-def download(line):
+def download(line, full=False):
     asset_id, name, checksum = line.split()
-    pattern = r"web-\d+\.zip"
+    pattern = r"long-\d+-\d+\.zip" if full else r"web-\d+\.zip"
     if not asset_id.isdigit() or not re.fullmatch(pattern, name):
         raise ValueError("Invalid media package")
     local = os.getenv("LOCAL_PACKAGES")
@@ -37,6 +38,45 @@ def download(line):
     if hashlib.sha256(raw).hexdigest() != checksum:
         raise ValueError(f"Integrity check failed for {name}")
     return raw
+
+
+def assemble_mobile(dest):
+    """Publish full-length low-bandwidth files only for separately approved movies."""
+    manifest = ROOT / "long.tsv"
+    specs = manifest.read_text(encoding="ascii").splitlines() if manifest.exists() else []
+    allowed = set((ROOT / "tools/long-plan.sha256").read_text(encoding="ascii").split()) if specs else set()
+    if len(allowed) > 6 or len(specs) > len(allowed):
+        raise ValueError("Unexpected number of long movies")
+    dest.mkdir(exist_ok=True)
+    seen = set()
+    size = 0
+    for spec in specs:
+        with zipfile.ZipFile(io.BytesIO(download(spec, full=True))) as archive:
+            entry, = archive.infolist()
+            match = re.fullmatch(r"previews/([0-9a-f]{16})\.mp4", entry.filename)
+            if not match or not 1000 < entry.file_size < 95_000_000:
+                raise ValueError("Invalid mobile movie package")
+            key = match.group(1)
+            if not visible(key) or key == "50d67a78950dd7e0":  # Already supplied by the camping collection.
+                continue
+            if (key in seen
+                    or hashlib.sha256(key.encode("ascii")).hexdigest() not in allowed):
+                raise ValueError("Unapproved or duplicate long movie")
+            data = archive.read(entry)
+            mvhd = data.find(b"mvhd")
+            if (data[4:8] != b"ftyp" or not 0 < data.find(b"moov") < mvhd < data.find(b"mdat")
+                    or data[mvhd + 4] != 0 or b"avc1" not in data):
+                raise ValueError("Movie must be fast-start H.264")
+            timescale, duration = struct.unpack_from(">II", data, mvhd + 16)
+            if not timescale or not 600 <= duration / timescale <= 2101:
+                raise ValueError("Unexpected movie duration")
+            (dest /  (key + ".mp4")).write_bytes(data)
+            seen.add(key)
+            size += len(data)
+    if size > 330_000_000:
+        raise ValueError("Mobile movies exceed the website size budget")
+    (dest / "long.json").write_text(json.dumps(sorted(seen), separators=(",", ":")), encoding="ascii")
+    print(f"Verified {len(seen)} continuous mobile streams ({size // 1_000_000} MB).")
 
 
 def thumbnail(source):
@@ -128,6 +168,7 @@ def main():
             or len(expected) != len(index["rows"]) or any(r[2] for r in index["rows"])):
         raise ValueError("Photo selection and package contents do not match")
     share_preview(folder, share_frame)
+    assemble_mobile(folder / "compatible")
     # Derive thumbnails only from the verified, post-exclusion set. Never reuse old tiles.
     (folder / "thumbs").mkdir()
     with ThreadPoolExecutor(4) as pool:

@@ -21,6 +21,8 @@ CLIPS = {
     "606fce381d30b64e": (33378576, 20.05, False),
 }
 UHD = {
+    "0e889a63faa9ea11": (182859169, 16.15),
+    "d0522a22a9526563": (290716106, 25.13),
     "771caa00315fa7f2": (1973059627, 237.97),
     "ecf8fc1516abb4a8": (2426370225, 275.44),
     "66e0bcaa68229264": (173542341, 21.70),
@@ -104,4 +106,7 @@ if __name__ == "__main__":
     script = player.read_text(encoding="utf8")
     may30 = MAY30 if visible(MAY30) else MAY30_TRAVEL
     script = script.replace("/* MAY30 */ null", json.dumps(may30))
+    copies = sorted(p.stem for p in (ROOT / "_site/compatible").glob("*.mp4"))
+    script = script.replace("/* LOCAL_COPIES */ []", json.dumps(copies))
+    (ROOT / "_site/compatible/index.json").write_text(json.dumps(copies), encoding="ascii")
     player.write_text(script, encoding="utf8")
