@@ -299,7 +299,7 @@
     const introUrl = !smooth && !travel && intros.has(id) ? './previews/' + id + '.mp4' : '';
     const standard = smooth || 'original';
     const mode = state.mode || (introUrl ? 'intro' : standard);
-    const quality = mode === 'intro' ? '低畫質' : mode === 'original' ? '原畫質' : '流暢版';
+    const quality = mode === 'intro' ? '流暢預覽' : mode === 'original' ? '原畫質' : '流暢版';
     const fullUrl = source => source === 'cloud' ? videoURL(travel ? 'travel/saver' : 'saver', id) :
       source === 'compatible' ? './compatible/' + copyId + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
@@ -357,15 +357,14 @@
     modes.setAttribute('aria-label', '影片畫質');
     let errorTime;
     for (const isSmooth of [true, false]) {
+      if (isSmooth && !smooth && mode !== 'intro') continue;
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = isSmooth ? '流暢版' : '原畫質';
-      button.disabled = isSmooth && !smooth;
-      if (button.disabled) button.title = '此影片僅提供原畫質';
-      const selected = isSmooth === (mode === 'cloud' || mode === 'compatible');
+      const selected = isSmooth === (mode !== 'original');
+      button.textContent = isSmooth ? (mode === 'intro' ? '流暢預覽 10 秒' : '流暢版') : '原畫質';
       button.setAttribute('aria-pressed', String(selected));
       button.onclick = () => {
-        if (selected && mode !== 'intro' && !failed) return;
+        if (selected && !failed) return;
         switchTo(isSmooth ? smooth : 'original', {
           resume:errorTime ?? (video.ended ? 0 : video.readyState ? video.currentTime : resume),
           paused:!failed && video.paused && !waiting && !video.ended
