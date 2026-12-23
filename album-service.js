@@ -277,14 +277,12 @@
     } catch {}
     return false;
   }
-  // Pages inserts only verified introductions after exclusions.
   const cloudSaver = [new Set(), new Set()];
-  const intros = new Set(/* INTROS */ []);
   function player(id, stage, travel = false, state = {}) {
     const {resume = 0, paused = false, recovering = false, tried = []} = state;
     stopPlayer(stage);
     const original = travel ? travelUrl('original', id) : videoOriginal(id);
-    const video = state.prepared || document.createElement('video');
+    const video = document.createElement('video');
     // The same May 30 GoPro recording appears in both catalogues.
     const sharedCopy = /* MAY30 */ null;
     const may30 = sharedCopy && id === (travel ? '33baad1e337d6b20' : '0a3ff4aee79bb533');
@@ -296,15 +294,12 @@
     ].includes(id));
     const cloud = cloudSaver[travel ? 1 : 0].has(id);
     const smooth = cloud ? 'cloud' : hasCopy ? 'compatible' : null;
-    const introUrl = !smooth && !travel && intros.has(id) ? './previews/' + id + '.mp4' : '';
-    const standard = smooth || 'original';
-    const mode = state.mode || (introUrl ? 'intro' : standard);
-    const quality = mode === 'intro' ? '流暢預覽' : mode === 'original' ? '原畫質' : '流暢版';
+    const mode = state.mode || smooth || 'original';
+    const quality = mode === 'original' ? '原畫質' : '流暢版';
     const fullUrl = source => source === 'cloud' ? videoURL(travel ? 'travel/saver' : 'saver', id) :
       source === 'compatible' ? './compatible/' + copyId + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
-    let prepared;
     video.muted = state.muted ?? false;
     video.volume = state.volume ?? 1;
     video.defaultPlaybackRate = state.rate || 1;
@@ -329,11 +324,6 @@
     const listen = (name, fn) => video.addEventListener(name, fn, {signal:events.signal});
     function release() {
       events.abort();
-      if (prepared) {
-        prepared.removeAttribute('src');
-        prepared.load();
-        prepared = null;
-      }
       clearTimeout(timer);
       video.pause();
       video.removeAttribute('src');
@@ -357,11 +347,11 @@
     modes.setAttribute('aria-label', '影片畫質');
     let errorTime;
     for (const isSmooth of [true, false]) {
-      if (isSmooth && !smooth && mode !== 'intro') continue;
+      if (isSmooth && !smooth) continue;
       const button = document.createElement('button');
       button.type = 'button';
       const selected = isSmooth === (mode !== 'original');
-      button.textContent = isSmooth ? (mode === 'intro' ? '流暢預覽 10 秒' : '流暢版') : '原畫質';
+      button.textContent = isSmooth ? '流暢版' : '原畫質';
       button.setAttribute('aria-pressed', String(selected));
       button.onclick = () => {
         if (selected && !failed) return;
@@ -373,23 +363,6 @@
       modes.append(button);
     }
     stage.append(modes);
-    function preloadFull() {
-      if (mode !== 'intro' || prepared || closed) return;
-      // Seek the paused stream without playing two audio tracks.
-      prepared = document.createElement('video');
-      prepared.playsInline = true;
-      prepared.preload = 'auto';
-      prepared.addEventListener('loadedmetadata', () => {
-        if (prepared && prepared.duration > 10) prepared.currentTime = 10;
-      }, {once:true, signal:events.signal});
-      prepared.src = fullUrl(standard);
-    }
-    function handoff(position) {
-      if (closed || failed) return;
-      const next = prepared && !prepared.error ? prepared : null;
-      if (next) prepared = null; // Transfer ownership before stopPlayer releases the intro.
-      switchTo(standard, {resume:position, paused:false, prepared:next});
-    }
     function action(message, label, run) {
       clearTimeout(timer);
       waiting = false;
@@ -404,7 +377,6 @@
     }
     async function failure(unsupported = false) {
       if (closed || failed) return;
-      if (mode === 'intro') return handoff(Math.min(10, video.currentTime || 0));
       failed = true;
       const position = video.currentTime || (video.readyState ? 0 : resume);
       const stayPaused = paused && !started;
@@ -435,7 +407,7 @@
     }
     function watch() {
       clearTimeout(timer);
-      if (waiting) timer = setTimeout(() => failure(), mode === 'intro' ? 6000 : smooth && !started ? 15000 : 60000);
+      if (waiting) timer = setTimeout(() => failure(), smooth && !started ? 15000 : 60000);
     }
     function buffer() {
       if (waiting || closed || failed) return;
@@ -474,19 +446,10 @@
     });
     listen('progress', watch);
     listen('waiting', () => { if (!video.paused) buffer(); });
-    listen('playing', () => { started = true; ready(); preloadFull(); });
+    listen('playing', () => { started = true; ready(); });
     listen('pause', () => { if (waiting) ready(); });
-    if (mode === 'intro') {
-      listen('ended', () => handoff(10));
-      listen('timeupdate', () => {
-        if (!video.paused && video.currentTime >= 10) handoff(10);
-      });
-      video.src = introUrl;
-    } else {
-      listen('ended', ready);
-      if (!state.prepared) video.src = fullUrl(mode);
-      else if (video.readyState) seekToResume();
-    }
+    listen('ended', ready);
+    video.src = fullUrl(mode);
     if (!paused) play();
   }
   window.albumService = {
