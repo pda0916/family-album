@@ -27,3 +27,16 @@ video::-webkit-media-controls-download-button{display:none}
   .filmFrame>.viewerBar{padding-block:4px}
   .videoBuffer{gap:8px;padding-block:4px}
 }
+
+.filmModes{
+  position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:3;
+  display:flex;gap:8px;white-space:nowrap
+}
+.filmModes button{
+  background:#10151ee8;color:#fff;border:1px solid #ffffff80;
+  border-radius:24px;min-height:44px;padding:0 15px;font:600 15px/1.2 system-ui,sans-serif
+}
+.filmModes button[aria-pressed=true]{background:#ffda99;color:#231c12;border-color:#ffe8c4}
+.filmModes button:disabled{color:#bbb;border-color:#ffffff38;cursor:default}
+.filmModes button:focus-visible{outline:3px solid white;outline-offset:2px}
+@media(max-height:430px){.filmModes{top:2px}.filmModes button{min-height:36px}}

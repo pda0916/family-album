@@ -294,14 +294,14 @@
       'efb587466ff0d7af', '771caa00315fa7f2', 'ecf8fc1516abb4a8',
       '66e0bcaa68229264', '328ba000686c3401', '5d086d0a0ff2bf29'
     ].includes(id));
-    const preferCopy = hasCopy && (may30 || needsRepair || /Line\//i.test(navigator.userAgent) ||
-      !video.canPlayType('video/mp4; codecs="hvc1"'));
-    const introUrl = (!travel || may30) && intros.has(copyId) ? './previews/' + copyId + '.mp4' :
-      cloudSaver[travel ? 1 : 0].has(id) ? videoURL(travel ? 'travel/saver' : 'saver', id) : '';
-    const standard = preferCopy ? 'compatible' : 'original';
+    const cloud = cloudSaver[travel ? 1 : 0].has(id);
+    const smooth = cloud ? 'cloud' : hasCopy ? 'compatible' : null;
+    const introUrl = !smooth && !travel && intros.has(id) ? './previews/' + id + '.mp4' : '';
+    const standard = smooth || 'original';
     const mode = state.mode || (introUrl ? 'intro' : standard);
-    const quality = {intro:'低畫質', original:'原畫質', compatible:'相容版'}[mode];
-    const fullUrl = source => source === 'compatible' ? './compatible/' + copyId + '.mp4' :
+    const quality = mode === 'intro' ? '低畫質' : mode === 'original' ? '原畫質' : '流暢版';
+    const fullUrl = source => source === 'cloud' ? videoURL(travel ? 'travel/saver' : 'saver', id) :
+      source === 'compatible' ? './compatible/' + copyId + '.mp4' :
       recovering ? './stream/' + (travel ? 'travel/' : '') + id + '.mp4' :
       original + (travel && id === 'f00b5191a93b03bf' ? '?stream=1' : '');
     let prepared;
@@ -351,6 +351,29 @@
         volume:video.volume, rate:video.playbackRate, ...options
       });
     }
+    const modes = document.createElement('div');
+    modes.className = 'filmModes';
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', '影片畫質');
+    let errorTime;
+    for (const isSmooth of [true, false]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = isSmooth ? '流暢版' : '原畫質';
+      button.disabled = isSmooth && !smooth;
+      if (button.disabled) button.title = '此影片僅提供原畫質';
+      const selected = isSmooth === (mode === 'cloud' || mode === 'compatible');
+      button.setAttribute('aria-pressed', String(selected));
+      button.onclick = () => {
+        if (selected && mode !== 'intro' && !failed) return;
+        switchTo(isSmooth ? smooth : 'original', {
+          resume:errorTime ?? (video.ended ? 0 : video.readyState ? video.currentTime : resume),
+          paused:!failed && video.paused && !waiting && !video.ended
+        });
+      };
+      modes.append(button);
+    }
+    stage.append(modes);
     function preloadFull() {
       if (mode !== 'intro' || prepared || closed) return;
       // Seek the paused stream without playing two audio tracks.
@@ -387,13 +410,15 @@
       const position = video.currentTime || (video.readyState ? 0 : resume);
       const stayPaused = paused && !started;
       const attempted = [...tried, mode];
-      const fallback = mode === 'original' ? 'compatible' : 'original';
-      if (hasCopy && !attempted.includes(fallback)) {
+      errorTime = position;
+      const fallback = [cloud && 'cloud', hasCopy && 'compatible', 'original']
+        .find(source => source && !attempted.includes(source));
+      if (fallback) {
         switchTo(fallback, {tried:attempted, paused:stayPaused, resume:position});
         return;
       }
       release();
-      if (!hasCopy && !recovering && (!unsupported || video.canPlayType('video/mp4; codecs="hvc1"') ||
+      if (!recovering && (!unsupported || video.canPlayType('video/mp4; codecs="hvc1"') ||
           /iPhone|iPad|iPod/.test(navigator.userAgent))) {
         status.textContent = '正在重新連線…';
         panel.replaceChildren(status);
@@ -411,7 +436,7 @@
     }
     function watch() {
       clearTimeout(timer);
-      if (waiting) timer = setTimeout(() => failure(), mode === 'intro' ? 6000 : 60000);
+      if (waiting) timer = setTimeout(() => failure(), mode === 'intro' ? 6000 : smooth && !started ? 15000 : 60000);
     }
     function buffer() {
       if (waiting || closed || failed) return;
