@@ -117,6 +117,21 @@ def additions(data):
     return filter_index({"rows": rows, "features": []})["rows"]
 
 
+def sort_photos(rows, orders):
+    # Packages carry only relative positions, never exact capture times.
+    positions = {}
+    for day, keys in orders.items():
+        if (date.fromisoformat(day).isoformat() != day or not isinstance(keys, list)
+                or any(not re.fullmatch("[0-9a-f]{16}", k) for k in keys)
+                or len(set(keys)) != len(keys)):
+            raise ValueError("Invalid daily photo order")
+        positions[day] = {key: -i for i, key in enumerate(keys)}
+    def sort_key(row):
+        daily = positions.get(row[1], {})
+        return row[1], daily.get(row[0], -len(daily))
+    rows.sort(key=sort_key, reverse=True)
+
+
 def main():
     folder = ROOT / "_site"
     (folder / "photos").mkdir(parents=True, exist_ok=False)
@@ -127,12 +142,16 @@ def main():
     specs = (ROOT / "media.tsv").read_text(encoding="utf8").strip().splitlines()
     files = set()
     extra = []
+    orders = {}
     share_frame = None
     with ThreadPoolExecutor(4) as pool:
         for raw in pool.map(download, specs):
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
                 for entry in z.infolist():
                     name = entry.filename
+                    if name == "photos/order.json" and entry.file_size <= 1_000_000:
+                        orders.update(json.loads(z.read(entry)))
+                        continue
                     if name == "photos/additions.json" and entry.file_size <= 1_000_000:
                         extra.extend(additions(z.read(entry)))
                         continue
@@ -159,7 +178,7 @@ def main():
     index = json.loads((folder / "photos/album.json").read_text(encoding="utf8"))
     if extra:
         index["rows"].extend(extra)
-        index["rows"].sort(key=lambda row: row[1], reverse=True)
+        sort_photos(index["rows"], orders)
         (folder / "photos/album.json").write_text(
             json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     expected = {"photos/" + r[0] + ".webp" for r in index["rows"]}

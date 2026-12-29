@@ -30,7 +30,7 @@ let photos=[], features=[], favorites=new Set();
 let tab='wall', layout='collage', people='', period='', periods=[], collections=new Map();
 let toastTimer, viewing=[], current=0, interval, changed=false;
 const coverDelay=3000;
-let coverRotation=null, coverPaused=false;
+let coverRotation=null, coverPaused=true;
 const wall=$('#wall');
 const calendarView=()=>tab==='wall';
 let familyLoaded=false;
@@ -46,8 +46,6 @@ const focalPoints=new Map([
   ['d30f6b527086cf18',[17,45]], ['eeed32b9d3449765',[60,54]],
   ['87d4857766e24bc5',[54,25]], ['90197ab3d9705791',[52,16]]
 ]);
-const openingFrames=['68d61f98cb8d1d72','661bfd26687d5c3a','586db705c282ff4e',
-                     'ee39ab3d13e1e8b6','9439f6fc33b0819e','2c2df91f4a39ea6c'];
 const fmt=n=>n.toLocaleString('zh-TW');
 const monthText=key=>key.slice(0,4)+' 年 '+Number(key.slice(5,7))+' 月';
 const dateText=d=>d.slice(0,4)+' 年 '+Number(d.slice(5,7))+' 月 '+Number(d.slice(8))+' 日';
@@ -165,12 +163,9 @@ function best(items){
 }
 function frames(items){
   if(layout==='days'){
-    return [...groupBy(items,'date').values()].map(day=>({p:best(day),day}));
+    return [...groupBy(items,'date').values()].map(day=>({p:day[0],day}));
   }
-  if(layout==='tiles')return items.map(p=>({p}));
-  const cover=best(items);
-  const front=[cover,...openingFrames.map(id=>items.find(p=>p.id===id)).filter(p=>p&&p!==cover)];
-  return front.concat(items.filter(p=>!front.includes(p))).map(p=>({p}));
+  return items.map(p=>({p}));
 }
 function badge(p){
   const tag=element('span','loved');
@@ -285,6 +280,10 @@ function rotatingCover(frame,photo,list,slots){
         thumb.onclick=()=>openViewer(list,previous);
         slots[previous]=thumb;
         slots[candidate]=photo;
+        // Keep every non-cover tile in capture order even when wrapping around.
+        const before=previous-1===candidate?previous-2:previous-1;
+        const anchor=before<0?frame:slots[before].parentElement;
+        if(anchor.nextElementSibling!==thumb.parentElement)anchor.after(thumb.parentElement);
         shown=candidate;
         const p=list[shown];
         photo.querySelector('.loved').replaceWith(badge(p));
